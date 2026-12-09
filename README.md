@@ -14,6 +14,8 @@ A browser app that computes the **Daylight Factor (DF)** and natural illuminance
    - **Core (excluded)**: stairs, lifts and shafts. They block light like opaque layers, but the floor area inside them is left out of all results, so percentages refer to usable floor area only. A core can be modelled as a closed volume, as shaft walls (door openings are fine), or as a flat patch drawn on the slab
    - **Ignore**: excluded from the calculation
 
+   Each layer also has an **On** switch that starts as in your Rhino file: layers switched off there (including sub-layers of a switched-off parent) stay off, and objects hidden in Rhino are left out. Off layers are neither shown nor calculated; tick them to include them.
+
    Roles and typical reflectances are suggested from layer names (`SLABS`, `Glass`, `Core`, `Stairs`, `Lift`, `Grass`, `Context`…).
 3. **Location & building use** (see below).
 4. **Settings**: grid spacing, work plane height, ground reflectance, quality.

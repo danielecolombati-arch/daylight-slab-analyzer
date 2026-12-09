@@ -84,16 +84,22 @@ async function loadFile(file) {
     const obj = await new Promise((res, rej) => loader.parse(buf, res, rej));
     loader.dispose();
     const layersSrc = obj.userData.layers || [];
+    // a layer is on only if it and all its parent layers are on (as Rhino displays it)
+    const byId = new Map(layersSrc.map((l) => [l.id, l]));
+    const shown = (l) => { for (let k = 0, x = l; x && k < 32; k++, x = byId.get(x.parentLayerId)) if (x.visible === false) return false; return true; };
     const layers = layersSrc.map((l) => ({
       name: l.fullPath || l.name || 'Layer',
       color: l.color ? `rgb(${l.color.r},${l.color.g},${l.color.b})` : '#cccccc',
+      visible: shown(l),
     }));
     if (!layers.length) layers.push({ name: 'Default', color: '#cccccc' });
     const objects = [];
     obj.updateMatrixWorld(true);
-    let skipped = 0;
+    let skipped = 0, hiddenObjects = 0;
     obj.traverse((o) => {
       if (!o.isMesh || !o.geometry) return;
+      const at = o.userData?.attributes;
+      if (at && (at.visible === false || at.mode?.value === 1)) { hiddenObjects++; return; } // hidden in Rhino
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
       const pos = g.attributes.position;
       if (!pos || pos.count < 3) return;
@@ -108,7 +114,7 @@ async function loadFile(file) {
     });
     // count Brep/Extrusion without render meshes (loader emits empty objects for them)
     skipped = new Set((obj.userData.warnings || []).filter((w) => w.type === 'missing mesh').map((w) => w.guid)).size;
-    const m = { name: file.name, layers, objects, skipped };
+    const m = { name: file.name, layers, objects, skipped, hiddenObjects };
     setModel(m, unitScaleFrom(obj.userData.settings));
   } catch (err) {
     console.error(err);
@@ -116,6 +122,9 @@ async function loadFile(file) {
     setStatus('error');
   }
 }
+
+/** Role used for display and calculation: a layer switched off counts as ignored. */
+function effRole(L) { return L.on === false ? 'ignore' : L.role; }
 
 function guessRole(name) {
   const n = name.toLowerCase();
@@ -139,21 +148,21 @@ function setModel(raw, autoScale) {
   lastRaw = { model: raw, autoScale };
   const sel = $('units').value;
   const scale = sel === 'auto' ? autoScale : parseFloat(sel);
-  const layers = raw.layers.map((l, i) => ({ ...l, role: guessRole(l.name), rho: guessRho(l.name), tau: 0.7, tris: 0, index: i }));
+  const layers = raw.layers.map((l, i) => ({ ...l, on: l.visible !== false, role: guessRole(l.name), rho: guessRho(l.name), tau: 0.7, tris: 0, index: i }));
   const objects = raw.objects.map((o) => {
     const p = scale === 1 ? o.positions : o.positions.map((x) => x * scale);
     layers[o.layer].tris += p.length / 9;
     return { layer: o.layer, positions: p };
   });
   // If nothing looks like a slab, pick the layer with most horizontal area
-  if (!layers.some((l) => l.role === 'slab' && l.tris > 0)) {
+  if (!layers.some((l) => l.on && l.role === 'slab' && l.tris > 0)) {
     let best = -1, bestA = 0;
     const area = new Float64Array(layers.length);
     for (const o of objects) area[o.layer] += horizontalArea(o.positions);
-    area.forEach((a, i) => { if (a > bestA && layers[i].role === 'opaque') { bestA = a; best = i; } });
+    area.forEach((a, i) => { if (a > bestA && layers[i].on && layers[i].role === 'opaque') { bestA = a; best = i; } });
     if (best >= 0) layers[best].role = 'slab';
   }
-  model = { name: raw.name, layers, objects, skipped: raw.skipped || 0, scale };
+  model = { name: raw.name, layers, objects, skipped: raw.skipped || 0, hiddenObjects: raw.hiddenObjects || 0, scale };
   result = null;
   clearResults();
   buildModelMeshes();
@@ -162,6 +171,8 @@ function setModel(raw, autoScale) {
   const bb = model.bbox, sz = bb.getSize(new THREE.Vector3());
   let info = `<b>${escapeHtml(raw.name)}</b> · ${objects.length} objects · ${fmtInt(tris)} triangles · ${sz.x.toFixed(1)} × ${sz.y.toFixed(1)} × ${sz.z.toFixed(1)} m`;
   if (model.skipped) info += `<div class="warn">${model.skipped} objects (polysurfaces/extrusions) have no saved render mesh and were skipped. In Rhino, save the file from a <i>Shaded</i> viewport without "Save Small", or convert them with the <code>_Mesh</code> command.</div>`;
+  const offLayers = layers.filter((l) => !l.on && l.tris > 0).length;
+  if (offLayers || model.hiddenObjects) info += `<div class="info">Matched to your Rhino file: ${offLayers ? `<b>${offLayers} layer${offLayers > 1 ? 's' : ''} switched off</b> in Rhino ${offLayers > 1 ? 'are' : 'is'} off here too` : ''}${offLayers && model.hiddenObjects ? '; ' : ''}${model.hiddenObjects ? `<b>${model.hiddenObjects} hidden object${model.hiddenObjects > 1 ? 's' : ''}</b> left out` : ''}. Off layers are not shown and not calculated; tick them in the Layers table to include them.</div>`;
   if (!tris) info += `<div class="warn">No geometry found in the file.</div>`;
   if (Math.max(sz.x, sz.y, sz.z) > 2000) info += `<div class="warn">The model looks huge: check the units ("Units" menu).</div>`;
   $('modelInfo').innerHTML = info;
@@ -217,7 +228,7 @@ function styleModel() {
   if (!model) return;
   for (const m of modelGroup.children) {
     const L = model.layers[m.userData.layer];
-    m.visible = L.role !== 'ignore';
+    m.visible = effRole(L) !== 'ignore';
     if (m.isMesh) {
       const mat = m.material;
       const c = new THREE.Color(L.color);
@@ -306,11 +317,14 @@ function renderLayerTable() {
     const rhoCell = L.role === 'glass' || L.role === 'ignore' ? '<span class="na">–</span>'
       : `<input type="number" min="0" max="0.98" step="0.05" placeholder="auto" value="${L.rho}" title="Empty = auto by orientation: floors 0.2, walls 0.5, ceilings 0.7">`;
     const tauCell = L.role === 'glass' ? `<input type="number" min="0" max="1" step="0.05" value="${L.tau}" title="Visible light transmittance of the glazing">` : '<span class="na">–</span>';
-    tr.innerHTML = `<td class="name" title="${escapeHtml(L.name)}"><span class="sw" style="background:${L.color}"></span>${escapeHtml(L.name)}</td>
+    if (L.on === false) tr.className = 'off';
+    tr.innerHTML = `<td class="on"><input type="checkbox" ${L.on !== false ? 'checked' : ''} title="${L.on !== false ? 'On: shown and calculated' : 'Off: hidden and not calculated'}"></td><td class="name" title="${escapeHtml(L.name)}"><span class="sw" style="background:${L.color}"></span>${escapeHtml(L.name)}</td>
       <td><select>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === L.role ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td>${rhoCell}</td><td>${tauCell}</td>`;
     const sel = tr.querySelector('select');
-    const [rho, tau] = [tr.children[2].querySelector('input'), tr.children[3].querySelector('input')];
+    const onBox = tr.querySelector('td.on input');
+    onBox.onchange = () => { L.on = onBox.checked; renderLayerTable(); styleModel(); updateEstimate(); buildNorthArrow(); };
+    const [rho, tau] = [tr.children[3].querySelector('input'), tr.children[4].querySelector('input')];
     sel.onchange = () => { L.role = sel.value; renderLayerTable(); styleModel(); updateEstimate(); buildNorthArrow(); };
     if (rho) rho.onchange = () => { L.rho = rho.value; };
     if (tau) tau.onchange = () => { L.tau = parseFloat(tau.value) || 0; };
@@ -339,7 +353,7 @@ function buildSlabTriangles() {
   // (single surface with flipped normal), flip them.
   const out = [], ids = [];
   model.objects.forEach((o, oi) => {
-    if (model.layers[o.layer].role !== 'slab') return;
+    if (effRole(model.layers[o.layer]) !== 'slab') return;
     const p = o.positions, up = [], down = [];
     for (let i = 0; i < p.length; i += 9) {
       const e1x = p[i + 3] - p[i], e1y = p[i + 4] - p[i + 1], e1z = p[i + 5] - p[i + 2];
@@ -357,7 +371,7 @@ function buildSlabTriangles() {
 function buildTraceScene() {
   const mats = { type: [], rho: [], tau: [], core: [] }, matOf = new Map();
   model.layers.forEach((L, i) => {
-    if (L.role === 'ignore') return;
+    if (effRole(L) === 'ignore') return;
     matOf.set(i, mats.type.length);
     mats.type.push(L.role === 'glass' ? MAT_GLASS : MAT_OPAQUE);
     const r = parseFloat(L.rho);
@@ -415,7 +429,7 @@ function cancel() {
 /** Everything that changes the grid or the geometry: if it changes, earlier results are discarded. */
 function gridKey(o) {
   return JSON.stringify([model.name, model.scale, o.spacing, o.height, o.indoorOnly, o.solidFilter,
-    model.layers.map((l) => [l.role, l.rho, l.tau])]);
+    model.layers.map((l) => [effRole(l), l.rho, l.tau])]);
 }
 
 async function run(kind) {
@@ -1140,7 +1154,7 @@ $('exRun').onclick = async () => {
     const L = activeLines(), U = USES[useKey];
     const layers = [];
     model.objects.forEach((o) => {
-      const role = model.layers[o.layer].role;
+      const role = effRole(model.layers[o.layer]);
       if (role !== 'ignore') layers.push({ positions: o.positions, kind: role === 'glass' ? 'glass' : 'opaque' });
     });
     const sunMode = displayMode === 'sun' || displayMode === 'rad';

@@ -97,6 +97,12 @@ h3.sub{font-size:12.5px;margin:18px 0 8px;font-weight:600}
 .mini div{background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 .mini b{display:block;font-family:var(--mono);font-size:15px}
 .mini span{font-size:10.5px;color:var(--muted)}
+tr.off td:not(.on){opacity:.42}
+table.layers td.name{max-width:104px}
+table.layers td select{width:84px;font-size:11.5px;padding:3px 2px}
+table.layers td input[type=number]{width:52px;padding:3px 4px}
+td.on{width:22px}
+td.on input{accent-color:var(--accent);margin:0}
 th.nt{text-transform:none;letter-spacing:0;font-size:11.5px}
 .na{color:#b7b1a6;display:inline-block;width:52px;text-align:center}
 .lvrow{display:flex;gap:6px;align-items:center;margin-top:5px;font-size:12px;color:var(--muted)}
@@ -184,10 +190,10 @@ footer{padding:12px 20px;font-size:11.5px;color:var(--muted);margin-top:auto}
   <section id="s-layers" class="disabled">
     <h2><span class="n">2</span>Layers</h2>
     <table class="layers">
-      <thead><tr><th>Layer</th><th>Role</th><th class="nt" title="Light reflectance of the surface (0–1). Empty = auto by orientation">Reflect. ρ</th><th class="nt" title="Visible light transmittance of glazing (0–1)">Transm. τ</th></tr></thead>
+      <thead><tr><th class="nt" title="Layer on/off: matches the Rhino file when it is loaded">On</th><th>Layer</th><th>Role</th><th class="nt" title="Light reflectance of the surface (0–1). Empty = auto by orientation">Reflect. ρ</th><th class="nt" title="Visible light transmittance of glazing (0–1)">Transm. τ</th></tr></thead>
       <tbody id="layerRows"></tbody>
     </table>
-    <p class="hint"><b>Slab</b> = surfaces where daylight is measured. <b>Reflectance</b> applies to opaque layers; empty = auto by orientation (floors 0.2, walls 0.5, ceilings 0.7). <b>Transmittance</b> applies to glass only. <b>Core</b> = stairs, lifts and shafts: they block light like opaque layers, but the floor area inside them is left out of the results (closed volumes, shaft walls or a flat patch drawn on the slab all work).</p>
+    <p class="hint"><b>On</b> starts as in your Rhino file: layers switched off there (and their sub-layers) stay off here, and hidden objects are left out. Off layers are not shown and not calculated. <b>Slab</b> = surfaces where daylight is measured. <b>Reflectance</b> applies to opaque layers; empty = auto by orientation (floors 0.2, walls 0.5, ceilings 0.7). <b>Transmittance</b> applies to glass only. <b>Core</b> = stairs, lifts and shafts: they block light like opaque layers, but the floor area inside them is left out of the results (closed volumes, shaft walls or a flat patch drawn on the slab all work).</p>
   </section>
 
   <section id="s-site" class="disabled">
