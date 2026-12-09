@@ -13,7 +13,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_POINTS = 400000;
-const ROLES = { mass: 'Massing (floors + glazed façade)', slab: 'Slab', opaque: 'Opaque', core: 'Core (excluded)', glass: 'Glass', ignore: 'Ignore' };
+const ROLES = { mass: 'Massing (open façade)', slab: 'Slab', opaque: 'Opaque', core: 'Core (excluded)', glass: 'Glass', ignore: 'Ignore' };
 
 // ------------------------------------------------------------------ viewer
 const view = $('view');
@@ -172,7 +172,7 @@ function setModel(raw, autoScale) {
   lastRaw = { model: raw, autoScale };
   const sel = $('units').value;
   const scale = sel === 'auto' ? autoScale : parseFloat(sel);
-  const layers = raw.layers.map((l, i) => { const role = guessRole(l.name); return { ...l, on: l.visible !== false, role, rho: guessRho(l.name), tau: role === 'mass' ? 0.6 : 0.7, tris: 0, index: i }; });
+  const layers = raw.layers.map((l, i) => { const role = guessRole(l.name); return { ...l, on: l.visible !== false, role, rho: guessRho(l.name), tau: role === 'mass' ? 1 : 0.7, tris: 0, index: i }; });
   const objects = raw.objects.map((o) => {
     const p = scale === 1 ? o.positions : o.positions.map((x) => x * scale);
     layers[o.layer].tris += p.length / 9;
@@ -350,7 +350,7 @@ function renderLayerTable() {
     const tr = document.createElement('tr');
     const rhoCell = L.role === 'glass' || L.role === 'ignore' ? '<span class="na">–</span>'
       : `<input type="number" min="0" max="0.98" step="0.05" placeholder="auto" value="${L.rho}" title="Empty = auto by orientation: floors 0.2, walls 0.5, ceilings 0.7">`;
-    const tauCell = L.role === 'glass' || L.role === 'mass' ? `<input type="number" min="0" max="1" step="0.05" value="${L.tau}" title="${L.role === 'mass' ? 'Façade transmittance: glazing τ × glazed share of the façade (e.g. 0.7 × 85% ≈ 0.6)' : 'Visible light transmittance of the glazing'}">` : '<span class="na">–</span>';
+    const tauCell = L.role === 'glass' || L.role === 'mass' ? `<input type="number" min="0" max="1" step="0.05" value="${L.tau}" title="${L.role === 'mass' ? 'Façade openness: 1 = open, no façade (default); lower it to test a future façade, e.g. 0.6 ≈ mostly glazed, 0.35 ≈ half glazed' : 'Visible light transmittance of the glazing'}">` : '<span class="na">–</span>';
     if (L.on === false) tr.className = 'off';
     tr.innerHTML = `<td class="on"><input type="checkbox" ${L.on !== false ? 'checked' : ''} title="${L.on !== false ? 'On: shown and calculated' : 'Off: hidden and not calculated'}"></td><td class="name" title="${escapeHtml(L.name)}"><span class="sw" style="background:${L.color}"></span>${escapeHtml(L.name)}</td>
       <td><select>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === L.role ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
@@ -414,7 +414,7 @@ function buildTraceScene() {
       matOf.set(i, mats.type.length);
       mats.type.push(MAT_OPAQUE); mats.rho.push(isFinite(r) ? clamp(r, 0, 0.98, 0.5) : -1); mats.tau.push(0); mats.core.push(0); mats.hollow.push(1);
       glassOf.set(i, mats.type.length);
-      mats.type.push(MAT_GLASS); mats.rho.push(0); mats.tau.push(clamp(L.tau, 0, 1, 0.6)); mats.core.push(0); mats.hollow.push(1);
+      mats.type.push(MAT_GLASS); mats.rho.push(0); mats.tau.push(clamp(L.tau, 0, 1, 1)); mats.core.push(0); mats.hollow.push(1);
       return;
     }
     mats.hollow.push(0);
