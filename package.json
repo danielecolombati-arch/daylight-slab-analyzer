@@ -4,7 +4,7 @@
   "description": "Daylight Factor analysis on interior slabs of Rhino 3dm models, in the browser",
   "scripts": {
     "test": "node test/bvh.test.mjs && node test/engine.test.mjs && node test/core.test.mjs && node test/sun.test.mjs test/sample.epw",
-    "e2e": "node test/e2e.mjs && node test/layers-visibility.mjs"
+    "e2e": "node test/e2e.mjs && node test/layers-visibility.mjs && node test/default-epw.mjs"
   },
   "license": "MIT",
   "type": "module",

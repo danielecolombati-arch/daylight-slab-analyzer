@@ -36,6 +36,7 @@ Model units (mm, cm, m…) are read from the file and can be overridden from the
 
 The Daylight Factor does not depend on location: it is a ratio under a standard overcast sky. What depends on location is **how many lux a given DF corresponds to**, through the median external diffuse horizontal illuminance during daylight hours (*E<sub>v,d,med</sub>*, EN 17037). The location therefore shifts the thresholds and the lines.
 
+- **Default: Tirana-Laprake, Albania**, from an EPW file built into the app (`data/`; median diffuse illuminance 14,900 lx), so sun hours and radiation work without uploading anything.
 - **`.epw` weather file** for any place worldwide (free from [climate.onebuilding.org](https://climate.onebuilding.org/)). The app takes the median diffuse horizontal illuminance over the hours with the sun above the horizon. If the file has no illuminance data, it estimates it from diffuse radiation × 120 lm/W.
 - **33 European capitals** with the official values of EN 17037 Table A.3 (e.g. Rome 19,200 lx, London 14,100 lx, Oslo 12,400 lx).
 - **Manual value**.
@@ -80,6 +81,10 @@ Checks (`npm test`): an unobstructed horizontal point gives DF = 100%; an unobst
 
 > ⚠️ Results are indicative and meant for design. For formal submissions, verify them with validated software (Radiance/Honeybee, DIALux, etc.).
 
+## Running in restricted viewers
+
+The app has no external runtime dependencies: three.js and rhino3dm are bundled in `vendor/`, and the default weather file in `data/` (stored as `.txt` because some hosts refuse the `.epw` extension). If the browser or embedding viewer has WebGL turned off, the 3D view and the exploded image are unavailable and the app says so, but uploading, layers, all calculations, the results panel and the CSV export keep working.
+
 ## Development
 
 ```bash
@@ -99,6 +104,8 @@ src/contour.js        threshold lines (marching squares)
 src/exploded.js       exploded axonometric export
 src/demo.js           procedural sample model
 vendor/rhino3dm/      rhino3dm.js + wasm (reads .3dm files)
+vendor/three/         three.js r187 and the addons used (viewer, 3DM loader, fat lines)
+data/                 built-in Tirana-Laprake EPW (default location)
 test/                 engine tests, end-to-end test, sample .3dm generator
 ```
 

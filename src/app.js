@@ -16,11 +16,28 @@ const ROLES = { slab: 'Slab', opaque: 'Opaque', core: 'Core (excluded)', glass: 
 
 // ------------------------------------------------------------------ viewer
 const view = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.localClippingEnabled = true;
-renderer.setClearColor(0xeceae5);
+// The 3D view needs WebGL. Some embedded viewers and locked-down browsers don't offer it:
+// then everything else (upload, layers, calculations, results, CSV) keeps working without the 3D view.
+let renderer, hasGL = true;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.localClippingEnabled = true;
+  renderer.setClearColor(0xeceae5);
+} catch (err) {
+  hasGL = false;
+  console.warn('WebGL unavailable, 3D view disabled:', err && err.message);
+  const cv = document.createElement('canvas');
+  renderer = { domElement: cv, setSize() {}, render() {}, setPixelRatio() {}, setClearColor() {}, dispose() {}, localClippingEnabled: true };
+}
 view.appendChild(renderer.domElement);
+if (!hasGL) {
+  const msg = document.createElement('div');
+  msg.className = 'nogl';
+  msg.innerHTML = '<b>3D view not available here</b>This browser or viewer has WebGL turned off, so the model and the coloured maps can’t be drawn. Uploading, layers, calculations, the results panel and the CSV export still work. For the 3D view and the exploded image, open the app in a normal browser tab (Chrome, Edge, Firefox or Safari).';
+  document.querySelector('main').appendChild(msg);
+  document.body.classList.add('nogl-mode');
+}
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
 camera.up.set(0, 0, 1);
@@ -765,20 +782,26 @@ const USES = {
 let useKey = 'res';
 let useLines = USES.res.lines.map((l) => ({ ...l, on: true }));
 let showLines = true;
-let site = { label: 'Rome, Italy', country: 'Italy', E: 19200, source: 'EN 17037, table A.3', lat: 41.8, lon: null, tz: null, hourly: null };
+// Default location: Tirana, Albania, from the EPW file shipped with the app (data/).
+const DEFAULT_EPW = { file: 'data/ALB_TI_Tirana-Laprake.136010_TMYx.epw.txt', label: 'Tirana-Laprake, Albania' };
+let defaultClimate = null;
+let site = { label: 'Tirana-Laprake, Albania', country: 'Albania', E: 14900, source: 'loading the built-in Tirana weather file…', lat: 41.333, lon: 19.8, tz: 1, hourly: null };
 
 function initSite() {
   const sel = $('loc');
   const caps = [...EN17037_CAPITALS].sort((a, b) => a.city.localeCompare(b.city, 'en'));
   sel.innerHTML = `<optgroup label="EN 17037 values (European capitals)">${caps.map((c) => `<option value="cap:${c.city}">${c.city}, ${c.country} · ${fmtInt(c.E)} lx</option>`).join('')}</optgroup>
     <optgroup label="Other"><option value="epw" disabled>From EPW file (upload below)</option><option value="manual">Manual value</option></optgroup>`;
-  sel.value = 'cap:Rome';
+  sel.insertAdjacentHTML('afterbegin', `<optgroup label="Built-in weather file (default)"><option value="default">${DEFAULT_EPW.label} · EPW</option></optgroup>`);
+  sel.value = 'default';
+  loadDefaultClimate();
   sel.onchange = () => {
     const v = sel.value;
     if (v.startsWith('cap:')) {
       const c = EN17037_CAPITALS.find((x) => x.city === v.slice(4));
       setSite({ label: `${c.city}, ${c.country}`, country: c.country, E: c.E, source: 'EN 17037, table A.3 · upload an EPW for radiation', lat: c.lat, lon: null, tz: null, hourly: null });
     } else if (v === 'manual') setSite({ ...site, label: 'Manual value', country: '', source: 'manual' });
+    else if (v === 'default' && defaultClimate) setSite(defaultClimate);
   };
   const drop = $('epwDrop'), input = $('epwFile');
   drop.onclick = (e) => { if (e.target.tagName !== 'A') input.click(); };
@@ -797,14 +820,36 @@ function initSite() {
   setUse('res'); setSite(site);
 }
 
+function siteFromEPW(r, label) {
+  return { label: label || `${r.city}, ${r.country}`, country: r.country, E: r.E, lat: r.lat, lon: r.lon, tz: r.tz, hourly: r.hourly,
+    source: `EPW · ${fmtNum(Math.abs(r.lat), 1)}°${r.lat >= 0 ? 'N' : 'S'} ${fmtNum(Math.abs(r.lon), 1)}°${r.lon >= 0 ? 'E' : 'W'} · ${fmtInt(r.hours)} daylight hours · from ${r.source}` };
+}
+
+async function loadDefaultClimate() {
+  try {
+    const res = await fetch(new URL('../' + DEFAULT_EPW.file, import.meta.url));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const r = parseEPW(await res.text());
+    defaultClimate = siteFromEPW(r, DEFAULT_EPW.label);
+    defaultClimate.country = 'Albania';
+    if ($('loc').value === 'default') setSite(defaultClimate);
+    const opt = $('loc').querySelector('option[value="default"]');
+    if (opt) opt.textContent = `${DEFAULT_EPW.label} · EPW · ${fmtInt(r.E)} lx`;
+  } catch (err) {
+    // weather file unavailable: fall back to the EN 17037 value for Rome, the nearest tabulated capital
+    const opt = $('loc').querySelector('option[value="default"]'); if (opt) opt.disabled = true;
+    $('loc').value = 'cap:Rome'; $('loc').onchange();
+    $('locInfo').innerHTML = `<span style="color:var(--warn)">Built-in Tirana weather file could not be loaded (${escapeHtml(err.message)}); upload an EPW below.</span>`;
+  }
+}
+
 async function loadEPW(file) {
   try {
     const r = parseEPW(await file.text());
     const opt = $('loc').querySelector('option[value="epw"]');
     opt.disabled = false; opt.textContent = `${r.city}, ${r.country} (EPW) · ${fmtInt(r.E)} lx`;
     $('loc').value = 'epw';
-    setSite({ label: `${r.city}, ${r.country}`, country: r.country, E: r.E, lat: r.lat, lon: r.lon, tz: r.tz, hourly: r.hourly,
-      source: `EPW · ${fmtNum(Math.abs(r.lat), 1)}°${r.lat >= 0 ? 'N' : 'S'} ${fmtNum(Math.abs(r.lon), 1)}°${r.lon >= 0 ? 'E' : 'W'} · ${fmtInt(r.hours)} daylight hours · from ${r.source}` });
+    setSite(siteFromEPW(r));
   } catch (err) {
     $('locInfo').innerHTML = `<span style="color:var(--warn)">${escapeHtml(err.message)}</span>`;
   }
@@ -1098,7 +1143,7 @@ $('csvCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(csvText()); setStatus('CSV copied to clipboard'); }
   catch { setStatus('copy not allowed by this browser'); }
 };
-$('png').onclick = () => { renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(baseName() + '_daylight.png', b)); };
+$('png').onclick = () => { if (!hasGL) { setStatus('screenshots need the 3D view (WebGL), which is off in this browser'); return; } renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(baseName() + '_daylight.png', b)); };
 
 // ------------------------------------------------------------------ exploded axonometric
 function renderLevelNames() {
@@ -1148,6 +1193,7 @@ function exportLegend() {
 
 $('exRun').onclick = async () => {
   if (!result) return;
+  if (!hasGL) { setStatus('the exploded view needs WebGL, which is off in this browser: open the app in a normal browser tab'); return; }
   const btn = $('exRun'); btn.disabled = true; btn.textContent = 'Rendering…';
   await new Promise((r) => setTimeout(r, 30));
   try {
