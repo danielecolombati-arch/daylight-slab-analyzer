@@ -108,6 +108,7 @@ export function buildScene(positions, triMat, mats) {
     matRho: Float32Array.from(mats.rho),
     matTau: Float32Array.from(mats.tau),
     matCore: Uint8Array.from(mats.core || mats.type.map(() => 0)),
+    matHollow: Uint8Array.from(mats.hollow || mats.type.map(() => 0)),
     hasCore: (mats.core || []).some((c) => c),
     stack: new Int32Array(128),
     hitT: 0,
@@ -186,7 +187,7 @@ export function backHitWithin(S, ox, oy, oz, dx, dy, dz, t0, t1) {
       const start = nodeI[node * 2], end = start - info;
       for (let k = start; k < end; k++) {
         const t = k * 12;
-        if (S.matType[S.tmat[k]] === MAT_GLASS) continue;
+        if (S.matType[S.tmat[k]] === MAT_GLASS || S.matHollow[S.tmat[k]]) continue;
         if (tri[t + 9] * dx + tri[t + 10] * dy + tri[t + 11] * dz <= 0.5) continue;
         const e1x = tri[t + 3], e1y = tri[t + 4], e1z = tri[t + 5];
         const e2x = tri[t + 6], e2y = tri[t + 7], e2z = tri[t + 8];

@@ -12,7 +12,8 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const $ = (id) => document.getElementById(id);
-const ROLES = { slab: 'Slab', opaque: 'Opaque', core: 'Core (excluded)', glass: 'Glass', ignore: 'Ignore' };
+const MAX_POINTS = 400000;
+const ROLES = { mass: 'Massing (floors + glazed façade)', slab: 'Slab', opaque: 'Opaque', core: 'Core (excluded)', glass: 'Glass', ignore: 'Ignore' };
 
 // ------------------------------------------------------------------ viewer
 const view = $('view');
@@ -148,8 +149,14 @@ function guessRole(name) {
   if (/vetr|glass|glaz|window|finestr|serrament|vitr|lucernar|skylight/.test(n)) return 'glass';
   if (/core|nucleo|stair|scal[ae]|lift|elevator|ascensor|shaft|cavedi|vano.?scala/.test(n)) return 'core';
   if (/slab|solai|solet|floor|pavim|impalcat|deck/.test(n)) return 'slab';
+  if (/mass|volum|option|opzion|(^|[^a-z])opt[ _-]?\d/.test(n) && !isContextName(n)) return 'mass';
   if (/(^|[^a-z])(dim|dimensions?|quot[ae]|annot\w*|text|testi?|testo|hatch|tratteggi|curve|linee|lines|grid|griglia|assi|axes|camera|lights?|luci)([^a-z]|$)/.test(n)) return 'ignore';
   return 'opaque';
+}
+
+/** Names of site / context layers, never guessed as the floor layer. */
+function isContextName(name) {
+  return /site|context|contest|terrain|terreno|ground|suolo|topo|road|strad|street|sidewalk|marciap|beach|spiaggia|plot|lotto|green|verde|grass|tree|alber|landscape|neighbo|surround|adjacent|existing|esistent|setback|sea|mare|water|acqua|pool/i.test(name);
 }
 
 // Typical reflectances by layer name; '' = automatic by orientation
@@ -165,18 +172,28 @@ function setModel(raw, autoScale) {
   lastRaw = { model: raw, autoScale };
   const sel = $('units').value;
   const scale = sel === 'auto' ? autoScale : parseFloat(sel);
-  const layers = raw.layers.map((l, i) => ({ ...l, on: l.visible !== false, role: guessRole(l.name), rho: guessRho(l.name), tau: 0.7, tris: 0, index: i }));
+  const layers = raw.layers.map((l, i) => { const role = guessRole(l.name); return { ...l, on: l.visible !== false, role, rho: guessRho(l.name), tau: role === 'mass' ? 0.6 : 0.7, tris: 0, index: i }; });
   const objects = raw.objects.map((o) => {
     const p = scale === 1 ? o.positions : o.positions.map((x) => x * scale);
     layers[o.layer].tris += p.length / 9;
     return { layer: o.layer, positions: p };
   });
-  // If nothing looks like a slab, pick the layer with most horizontal area
-  if (!layers.some((l) => l.on && l.role === 'slab' && l.tris > 0)) {
-    let best = -1, bestA = 0;
-    const area = new Float64Array(layers.length);
-    for (const o of objects) area[o.layer] += horizontalArea(o.positions);
-    area.forEach((a, i) => { if (a > bestA && layers[i].on && layers[i].role === 'opaque') { bestA = a; best = i; } });
+  // If nothing looks like a slab, pick the visible layer that looks most like stacked floors:
+  // horizontal area spread over several levels. Site / context layers are never picked.
+  if (!layers.some((l) => l.on && (l.role === 'slab' || l.role === 'mass') && l.tris > 0)) {
+    let best = -1, bestS = 0;
+    const area = new Float64Array(layers.length), lev = layers.map(() => new Set());
+    for (const o of objects) {
+      area[o.layer] += horizontalArea(o.positions);
+      const p = o.positions;
+      for (let i = 2; i < p.length; i += 9) if (Math.abs(p[i] - p[i + 3]) < 0.01 && Math.abs(p[i] - p[i + 6]) < 0.01) lev[o.layer].add(Math.round(p[i] * 2));
+    }
+    area.forEach((a, i) => {
+      const L = layers[i];
+      if (!(a > 0) || !L.on || L.role !== 'opaque' || isContextName(L.name)) return;
+      const s = a * Math.min(lev[i].size, 60);
+      if (s > bestS) { bestS = s; best = i; }
+    });
     if (best >= 0) layers[best].role = 'slab';
   }
   model = { name: raw.name, layers, objects, skipped: raw.skipped || 0, hiddenObjects: raw.hiddenObjects || 0, scale };
@@ -249,7 +266,7 @@ function styleModel() {
     if (m.isMesh) {
       const mat = m.material;
       const c = new THREE.Color(L.color);
-      if (L.role === 'glass') { mat.color.set(0x7fb2dd); mat.transparent = true; mat.opacity = 0.28; mat.depthWrite = false; }
+      if (L.role === 'glass' || (L.role === 'mass' && m.userData.glass)) { mat.color.set(0x7fb2dd); mat.transparent = true; mat.opacity = 0.28; mat.depthWrite = false; }
       else {
         mat.color.copy(c).lerp(new THREE.Color(0xffffff), 0.45);
         mat.transparent = ghost; mat.opacity = ghost ? 0.18 : 1; mat.depthWrite = !ghost;
@@ -333,7 +350,7 @@ function renderLayerTable() {
     const tr = document.createElement('tr');
     const rhoCell = L.role === 'glass' || L.role === 'ignore' ? '<span class="na">–</span>'
       : `<input type="number" min="0" max="0.98" step="0.05" placeholder="auto" value="${L.rho}" title="Empty = auto by orientation: floors 0.2, walls 0.5, ceilings 0.7">`;
-    const tauCell = L.role === 'glass' ? `<input type="number" min="0" max="1" step="0.05" value="${L.tau}" title="Visible light transmittance of the glazing">` : '<span class="na">–</span>';
+    const tauCell = L.role === 'glass' || L.role === 'mass' ? `<input type="number" min="0" max="1" step="0.05" value="${L.tau}" title="${L.role === 'mass' ? 'Façade transmittance: glazing τ × glazed share of the façade (e.g. 0.7 × 85% ≈ 0.6)' : 'Visible light transmittance of the glazing'}">` : '<span class="na">–</span>';
     if (L.on === false) tr.className = 'off';
     tr.innerHTML = `<td class="on"><input type="checkbox" ${L.on !== false ? 'checked' : ''} title="${L.on !== false ? 'On: shown and calculated' : 'Off: hidden and not calculated'}"></td><td class="name" title="${escapeHtml(L.name)}"><span class="sw" style="background:${L.color}"></span>${escapeHtml(L.name)}</td>
       <td><select>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === L.role ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
@@ -370,7 +387,8 @@ function buildSlabTriangles() {
   // (single surface with flipped normal), flip them.
   const out = [], ids = [];
   model.objects.forEach((o, oi) => {
-    if (effRole(model.layers[o.layer]) !== 'slab') return;
+    const role = effRole(model.layers[o.layer]);
+    if (role !== 'slab' && role !== 'mass') return;
     const p = o.positions, up = [], down = [];
     for (let i = 0; i < p.length; i += 9) {
       const e1x = p[i + 3] - p[i], e1y = p[i + 4] - p[i + 1], e1z = p[i + 5] - p[i + 2];
@@ -379,6 +397,8 @@ function buildSlabTriangles() {
       const l = Math.hypot(nx, ny, nz); if (!l) continue;
       if (nz / l > 0.98) up.push(i); else if (nz / l < -0.98) down.push(i);
     }
+    // Massing: each storey solid's underside is its own floor (the top is the ceiling)
+    if (role === 'mass' && down.length) up.length = 0;
     if (up.length) for (const i of up) { out.push(...p.subarray(i, i + 9)); ids.push(oi); }
     else for (const i of down) { out.push(p[i], p[i + 1], p[i + 2], p[i + 6], p[i + 7], p[i + 8], p[i + 3], p[i + 4], p[i + 5]); ids.push(oi); }
   });
@@ -386,9 +406,18 @@ function buildSlabTriangles() {
 }
 
 function buildTraceScene() {
-  const mats = { type: [], rho: [], tau: [], core: [] }, matOf = new Map();
+  const mats = { type: [], rho: [], tau: [], core: [], hollow: [] }, matOf = new Map(), glassOf = new Map();
   model.layers.forEach((L, i) => {
     if (effRole(L) === 'ignore') return;
+    if (L.role === 'mass') { // massing: opaque floors/ceilings + glazed vertical faces; the inside is room, not solid
+      const r = parseFloat(L.rho);
+      matOf.set(i, mats.type.length);
+      mats.type.push(MAT_OPAQUE); mats.rho.push(isFinite(r) ? clamp(r, 0, 0.98, 0.5) : -1); mats.tau.push(0); mats.core.push(0); mats.hollow.push(1);
+      glassOf.set(i, mats.type.length);
+      mats.type.push(MAT_GLASS); mats.rho.push(0); mats.tau.push(clamp(L.tau, 0, 1, 0.6)); mats.core.push(0); mats.hollow.push(1);
+      return;
+    }
+    mats.hollow.push(0);
     matOf.set(i, mats.type.length);
     mats.type.push(L.role === 'glass' ? MAT_GLASS : MAT_OPAQUE);
     const r = parseFloat(L.rho);
@@ -405,9 +434,21 @@ function buildTraceScene() {
     if (!matOf.has(o.layer)) continue;
     positions.set(o.positions, off);
     triMat.fill(matOf.get(o.layer), off / 9, (off + o.positions.length) / 9);
+    if (glassOf.has(o.layer)) markVertical(o.positions, triMat, off / 9, glassOf.get(o.layer));
     off += o.positions.length;
   }
   return { positions, triMat, mats };
+}
+
+/** Massing: vertical faces (façade) get the glass material. */
+function markVertical(p, triMat, t0, mGlass) {
+  for (let i = 0, t = t0; i < p.length; i += 9, t++) {
+    const e1x = p[i + 3] - p[i], e1y = p[i + 4] - p[i + 1], e1z = p[i + 5] - p[i + 2];
+    const e2x = p[i + 6] - p[i], e2y = p[i + 7] - p[i + 1], e2z = p[i + 8] - p[i + 2];
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    const l = Math.hypot(nx, ny, nz);
+    if (l && Math.abs(nz / l) < 0.5) triMat[t] = mGlass;
+  }
 }
 
 function updateEstimate() {
@@ -453,7 +494,8 @@ async function run(kind) {
   const o = getOpts();
   if (kind !== 'df' && site.lat == null) { setStatus('set a location first (step 3)'); return; }
   if (kind === 'rad' && !(site.hourly && site.hourly.length)) { setStatus('radiation needs an EPW weather file: upload it in step 3'); return; }
-  const key = gridKey(o), fresh = !result || result.key !== key;
+  let key = gridKey(o), autoNote = '';
+  const fresh = !result || result.key !== key;
   prevHadResults = fresh && !!result;
   let sensors = null;
   if (fresh) {
@@ -461,7 +503,17 @@ async function run(kind) {
     if (!slab.pos.length) { setStatus('no slab to analyse'); return; }
     sensors = makeSensorGrid(slab.pos, slab.ids, o.spacing, o.height);
     if (!sensors.count) { setStatus('empty grid: reduce the grid spacing'); return; }
-    if (sensors.count > 400000) { setStatus(`too many points (${fmtInt(sensors.count)}): increase the grid spacing`); return; }
+    if (sensors.count > MAX_POINTS) {
+      // too fine for this model: coarsen the grid automatically instead of stopping
+      let sp = o.spacing;
+      while (sensors.count > MAX_POINTS && sp < 20) {
+        sp = Math.ceil(sp * Math.sqrt(sensors.count / (MAX_POINTS * 0.9)) * 20) / 20;
+        sensors = makeSensorGrid(slab.pos, slab.ids, sp, o.height);
+      }
+      if (sensors.count > MAX_POINTS) { setStatus(`too many points (${fmtInt(sensors.count)}): check which layer is the floor layer in step 2`); return; }
+      autoNote = `grid spacing raised from ${o.spacing} m to ${sp} m to keep the calculation within ${fmtInt(MAX_POINTS)} points`;
+      $('spacing').value = sp; o.spacing = sp; key = gridKey(o);
+    }
   }
   running = true; runningKind = kind; setRunButtons();
   const t0 = performance.now();
@@ -554,6 +606,7 @@ async function run(kind) {
       if (base.solid) msg += ` · ${fmtInt(base.solid)} inside solids skipped`;
       if (base.coreZs.length) msg += ` · ${fmtNum(base.coreZs.length * o.spacing * o.spacing, 0)} m² of core excluded`;
       if (prevHadResults) msg += ' · settings changed, earlier results cleared';
+      if (autoNote) msg += ' · ' + autoNote;
     }
     result = base;
     if (fresh) showResults(); else refreshAfterRun();

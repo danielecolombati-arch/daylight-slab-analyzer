@@ -8,9 +8,12 @@ A browser app that computes the **Daylight Factor (DF)** and natural illuminance
 
 1. **Load the model**: drop a `.3dm` file (or try the sample model).
 2. **Assign layers**:
+   - **Massing (floors + glazed façade)**: for early-stage models with one closed solid per storey and no windows. Each solid's underside is that floor's slab, floors and ceilings are opaque, and the vertical faces count as glazed façade with the layer's **τ** (default 0.60 ≈ glazing 0.70 × 85% glazed share; lower it for less glazing). Layers named like *mass*, *volume*, *option* or *opt01* get this role automatically
    - **Slab**: surfaces where daylight is measured (the grid is built on upward-facing horizontal faces)
    - **Opaque**: walls, ceilings, context and obstructions, with a **reflectance** (empty = auto by orientation: floors 0.2, walls 0.5, ceilings 0.7)
    - **Glass**: lets light through with a **transmittance** (default 0.70)
+   - If no layer looks like a slab, the app picks the visible layer that looks most like stacked floors, never a site/context layer (site, road, beach, plot, green, trees…)
+   - If the grid would exceed 400,000 points, the spacing is raised automatically and the status line says so
    - **Core (excluded)**: stairs, lifts and shafts. They block light like opaque layers, but the floor area inside them is left out of all results, so percentages refer to usable floor area only. A core can be modelled as a closed volume, as shaft walls (door openings are fine), or as a flat patch drawn on the slab
    - **Ignore**: excluded from the calculation
 
