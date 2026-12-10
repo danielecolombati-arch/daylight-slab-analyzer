@@ -1,5 +1,5 @@
 // Sun samples for direct-sun hours and solar radiation.
-import { sunPosition, sunVector } from './climate.js?v=202612101038';
+import { sunPosition, sunVector } from './climate.js?v=202612101100';
 
 // Result groups (columns of the weight matrix)
 export const SUN_GROUPS = ['mar', 'jun', 'dec', 'year', 'radYear', 'radSummer', 'radWinter'];

@@ -127,7 +127,13 @@ MIT
 
 ## Comparing massing options
 
-Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by the share of floor area reaching the target (DF 2% for residential), then mean DF. **Download Excel** gives a workbook with *Ranking*, *Diagnosis* (weakest floors, area below target, how to improve) and *Per floor* tabs; a **comparison chart** (PNG, also shown in the panel) shows the options as stacked bars of floor area per daylight band, best first, plus a floor-by-floor map (green / amber / red by the share of each floor reaching DF 2%); and **All (.zip)** adds an exploded image of each option when that box is ticked (DF map by default).
+Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The options are ranked by an **overall score** that does not penalise larger buildings, built from three measures (DF 2% = well lit, the EN 17037 level for living spaces):
+
+- **A · Daylit area**: m² of floor with at least DF 2%. More lit, sellable area scores higher.
+- **B · Average daylight**: mean Daylight Factor of all floors, the light quality whatever the size.
+- **C · Daylit minus dark area**: m² with at least DF 2% minus m² below DF 1% (likely to need electric light all day).
+
+Each measure is scaled to 100 for the best option and the overall score is their average (equal weights). A grey thumbnail of each massing, drawn from the saved view angle, sits next to its result. **Download Excel** gives a workbook with *Ranking*, *Diagnosis* (weakest floors, area below target, how to improve) and *Per floor* tabs; a **comparison chart** (PNG, also shown in the panel) shows the options as stacked bars of floor area per daylight band, best first, plus a floor-by-floor map (green / amber / red by the share of each floor reaching DF 2%); and **All (.zip)** adds an exploded image of each option when that box is ticked (DF map by default).
 
 ## Saved view
 

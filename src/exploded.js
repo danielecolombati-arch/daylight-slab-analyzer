@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { contourSegments } from './contour.js?v=202612101038';
+import { contourSegments } from './contour.js?v=202612101100';
 
 // ---------------------------------------------------------------- geometry helpers
 function clipPoly(poly, axis, value, keepAbove) {
