@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { contourSegments } from './contour.js';
+import { contourSegments } from './contour.js?v=202612101010';
 
 // ---------------------------------------------------------------- geometry helpers
 function clipPoly(poly, axis, value, keepAbove) {
@@ -162,7 +162,23 @@ export async function renderExploded(o) {
   const slices = levels.map((l, i) => ({ z0: cuts[i], z1: i + 1 < levels.length ? cuts[i + 1] : (isFinite(ceil) ? ceil - 0.002 : Infinity), level: i }));
   if (o.roof && isFinite(ceil)) slices.push({ z0: ceil - 0.002, z1: Infinity, level: -1 });
   if (!o.roof && isFinite(ceil)) slices[slices.length - 1].z1 = ceil - 0.002;
-  const gap = o.gap * storey;
+  // view direction (same rule as the camera below)
+  let d = o.viewDir.clone().normalize();
+  if (d.z < 0.25 || d.z > 0.92) d = new THREE.Vector3(0.75, -1, 0.9).normalize();
+  let gap = o.gap * storey;
+  if (!(o.gap >= 0)) {
+    // auto: each floor plate must clear the plate below on screen, so every daylight map is fully visible
+    const up = new THREE.Vector3(0, 0, 1).addScaledVector(d, -d.z).normalize();
+    const vz = Math.sqrt(Math.max(1e-6, 1 - d.z * d.z));
+    let hp = 0;
+    for (const lv of levels) {
+      let lo = Infinity, hi = -Infinity;
+      for (const k of lv.idx) { const y = S.x[k] * up.x + S.y[k] * up.y; if (y < lo) lo = y; if (y > hi) hi = y; }
+      if (hi > lo) hp = Math.max(hp, hi - lo + 2 * o.spacing);
+    }
+    gap = Math.max(0.2 * storey, hp * 1.06 / vz - storey);
+  }
+  o.gapUsed = gap / storey;
 
   // --- scene
   const scene = new THREE.Scene();
@@ -222,9 +238,7 @@ export async function renderExploded(o) {
     sliceBoxes.push({ bb, off, slice: sl });
   });
 
-  // --- camera
-  let d = o.viewDir.clone().normalize();
-  if (d.z < 0.25 || d.z > 0.92) d = new THREE.Vector3(0.75, -1, 0.9).normalize();
+  // --- camera (d: view direction chosen above)
   const all = new THREE.Box3(); sliceBoxes.forEach((s) => all.union(s.bb));
   const centre = all.getCenter(new THREE.Vector3()), R = all.getSize(new THREE.Vector3()).length();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, R * 10);
@@ -238,7 +252,7 @@ export async function renderExploded(o) {
   const pad = 0.04 * Math.max(vx1 - vx0, vy1 - vy0);
   vx0 -= pad; vx1 += pad; vy0 -= pad; vy1 += pad;
   let Hr = Math.round(Wr * (vy1 - vy0) / (vx1 - vx0));
-  const maxH = Math.round(W * 1.6);
+  const maxH = Math.round(Math.min(16000, 4e7 / W, W * (o.gap >= 0 ? 1.6 : 4.2))); // auto spacing: tall image, floors stay large (≤ 40 Mpx)
   if (Hr > maxH) { // too tall: widen frustum horizontally
     const cx = (vx0 + vx1) / 2, half = (vy1 - vy0) * Wr / maxH / 2; vx0 = cx - half; vx1 = cx + half; Hr = maxH;
   }
@@ -430,5 +444,5 @@ export async function renderExploded(o) {
   renderer.dispose(); heatMat.uniforms.ramp.value.dispose();
   scene.traverse((x) => { x.geometry?.dispose(); });
   const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
-  return { blob, width: cv.width, height: cv.height };
+  return { blob, width: cv.width, height: cv.height, gapUsed: o.gapUsed };
 }

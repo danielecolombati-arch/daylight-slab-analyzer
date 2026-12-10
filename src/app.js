@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Rhino3dmLoader } from 'three/addons/loaders/3DMLoader.js';
-import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js';
-import { makeDemo } from './demo.js';
-import { EN17037_CAPITALS, parseEPW } from './climate.js';
-import { contourSegments } from './contour.js';
-import { renderExploded } from './exploded.js';
-import { buildSunSamples } from './sun.js';
+import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js?v=202612101010';
+import { makeDemo } from './demo.js?v=202612101010';
+import { EN17037_CAPITALS, parseEPW } from './climate.js?v=202612101010';
+import { contourSegments } from './contour.js?v=202612101010';
+import { renderExploded } from './exploded.js?v=202612101010';
+import { buildSunSamples } from './sun.js?v=202612101010';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -522,7 +522,7 @@ async function run(kind) {
   const sc = buildTraceScene();
   const nW = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4)));
   setStatus(`preparing scene (${fmtInt(sc.triMat.length)} triangles, ${nW} threads)…`);
-  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
+  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js?v=202612101010', import.meta.url), { type: 'module' }));
   try {
     await Promise.all(workers.map((w) => call(w, { type: 'init', ...sc }, 'ready')));
     let base = result;
@@ -568,7 +568,7 @@ async function run(kind) {
       if (!(await runJobs('Daylight Factor', dfJob(o), 'result', 1, (a, v) => df.set(v, a)))) return;
       base.raw = df; base.df = smooth(S, df, o.spacing); base.eext = o.eext;
       const sorted = Float32Array.from(base.df).sort();
-      base.dfMax = Math.max(1, niceCeil(Math.min(sorted[Math.floor(sorted.length * 0.95)] || 5, 10)));
+      base.dfMax = 5; // fixed 0–5% scale: 2–3% (acceptable–good) reads mid-grey, 5%+ (very well lit) white
     } else {
       const smp = buildSunSamples({ lat: site.lat, lon: site.lon, tz: site.tz, hourly: kind === 'rad' ? site.hourly : null, north: o.north, minAlt: o.minAlt });
       const G = smp.G;
@@ -780,12 +780,13 @@ function recolor() {
   for (let i = 0; i <= 10; i++) { colormap(i / 10, c, M.pal); stops.push(`#${c.getHexString()} ${i * 10}%`); }
   $('lgBar').style.background = `linear-gradient(90deg, ${stops.join(',')})`;
   const ticks = [];
-  for (let i = 0; i <= 4; i++) ticks.push(`<span>${fmtNum(lo + (hi - lo) * i / 4, hi - lo >= 20 ? 0 : 1)}${i === 4 ? '+' : ''}</span>`);
+  const nT = tickCount(lo, hi);
+  for (let i = 0; i <= nT; i++) ticks.push(`<span>${fmtNum(lo + (hi - lo) * i / nT, tickDec(lo, hi, nT))}${i === nT ? '+' : ''}</span>`);
   $('lgTicks').innerHTML = ticks.join('');
   $('lgTitle').textContent = M.title;
 }
 
-const CMAP = [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]; // Daylight Factor / lux: black → white
+const CMAP = [[0.13, 0.13, 0.14], [1.0, 1.0, 1.0]]; // Daylight Factor / lux: charcoal → white
 // Sun hours: blue → red; radiation: light → yellow → red
 const CMAP_SUN = [[0.294, 0.420, 0.663], [0.451, 0.576, 0.792], [0.667, 0.784, 0.969], [0.757, 0.835, 0.816], [0.961, 0.937, 0.404], [0.988, 0.902, 0.290], [0.937, 0.612, 0.082], [0.918, 0.482, 0.000], [0.918, 0.290, 0.000], [0.918, 0.149, 0.000]]; // blue → red (Ladybug-style)
 const CMAP_RAD = [[0.95, 0.94, 0.91], [1.0, 0.93, 0.63], [1.0, 0.82, 0.42], [0.99, 0.64, 0.29], [0.97, 0.43, 0.20], [0.89, 0.20, 0.13], [0.72, 0.03, 0.15], [0.45, 0.0, 0.17]];
@@ -1243,7 +1244,7 @@ function exportLegend() {
   const lo = parseFloat($('lgMin').value) || 0, hi = parseFloat($('lgMax').value) || 1;
   const items = (displayMode === 'df' || displayMode === 'lux') ? lineItems : [];
   return { title: M.title, gradient: stops, items2: items,
-    ticks: [0, 1, 2, 3, 4].map((i) => fmtNum(lo + (hi - lo) * i / 4, hi - lo >= 20 ? 0 : 1) + M.unit + (i === 4 ? '+' : '')) };
+    ticks: Array.from({ length: tickCount(lo, hi) + 1 }, (_, i) => { const n = tickCount(lo, hi); return fmtNum(lo + (hi - lo) * i / n, tickDec(lo, hi, n)) + M.unit + (i === n ? '+' : ''); }) };
 }
 
 /** Render the exploded axonometric of the current result; returns { blob, width, height, key }. */
@@ -1252,7 +1253,8 @@ async function makeExploded(titleExtra = '') {
     const layers = [];
     model.objects.forEach((o) => {
       const role = effRole(model.layers[o.layer]);
-      if (role !== 'ignore') layers.push({ positions: o.positions, kind: role === 'glass' ? 'glass' : 'opaque' });
+      // the drawing shows the analysed building only: site / context layers still shade the calculation but are not drawn
+      if (role !== 'ignore' && !isContextName(model.layers[o.layer].name)) layers.push({ positions: o.positions, kind: role === 'glass' ? 'glass' : 'opaque' });
     });
     const sunMode = displayMode === 'sun' || displayMode === 'rad';
     const M = displayMode === 'zone' ? null : metric();
@@ -1280,10 +1282,11 @@ async function makeExploded(titleExtra = '') {
       layers, sensors: result.sensors, df: M ? M.values : result.df, levels: result.levels, spacing: result.spacing, north: getNorth(),
       names: result.levels.map((_, i) => levelName(i)), stats,
       ramp: exportRamp(), lines: $('exLines').checked && !sunMode ? L.map((l) => ({ df: displayMode === 'lux' ? lineDF(l) * result.eext / 100 : lineDF(l), color: l.color })) : [],
-      gap: Math.max(0, parseFloat($('exGap').value) || 0), width: parseInt($('exWidth').value, 10), roof: $('exRoof').checked, slabs: $('exSlabs').checked,
+      gap: $('exAuto').checked ? -1 : Math.max(0, parseFloat($('exGap').value) || 0), width: parseInt($('exWidth').value, 10), roof: $('exRoof').checked, slabs: $('exSlabs').checked,
       viewDir, legend: exportLegend(),
       title: baseName() + (titleExtra ? ' · ' + titleExtra : ''), subtitle: sunMode ? `${(result.sunMeta || result.radMeta).site} · ${U.name} · ${M.title} · True North ${fmtNum(getNorth(), 0)}°` : `${site.label} · ${U.name} · CIE overcast sky, median diffuse illuminance ${fmtInt(result.eext)} lx (EN 17037)`,
     });
+    if ($('exAuto').checked && out.gapUsed != null) $('exGap').value = out.gapUsed.toFixed(1);
     return { ...out, key: M ? M.key : 'zones' };
 }
 
@@ -1377,6 +1380,9 @@ function niceCeil(v) { const s = [1, 2, 2.5, 3, 4, 5, 6, 8, 10]; return s.find((
 function fmtNum(v, d) { return Number(v).toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }); }
 function fmtInt(v) { return Math.round(v).toLocaleString('en-GB'); }
 function fmtZ(z) { return (z >= 0 ? '+' : '−') + Math.abs(z).toFixed(2); }
+/** Number of legend intervals: whole steps when the range is a small whole number (0–5 → 5), otherwise 4. */
+function tickCount(lo, hi) { const r = hi - lo; return Math.abs(r - Math.round(r)) < 1e-9 && r >= 2 && r <= 8 ? Math.round(r) : 4; }
+function tickDec(lo, hi, n) { const st = (hi - lo) / n; return st >= 5 ? 0 : Math.abs(st - Math.round(st)) < 1e-9 && Math.abs(lo - Math.round(lo)) < 1e-9 ? 0 : 1; }
 function fmtDur(s) { return s < 60 ? Math.round(s) + ' s' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s'; }
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
@@ -1407,6 +1413,7 @@ $('viewSave').onclick = () => {
 };
 $('viewGo').onclick = applySavedView;
 $('exSaved').onchange = () => { $('exSaved').dataset.touched = '1'; };
+$('exAuto').onchange = () => { $('exGap').disabled = $('exAuto').checked; };
 updateViewUI();
 
 // ------------------------------------------------------------------ compare massing options
@@ -1434,42 +1441,99 @@ function cmpMark(L, text) {
   const lab = $('cmpList').querySelector(`label[data-layer="${L.index}"] .st`); if (lab) lab.textContent = text;
 }
 
+/** The line an option is judged against: DF 2% (residential), otherwise the first lux line. */
+function targetLine() {
+  const L = activeLines(); if (!L.length) return null;
+  return L.find((l) => l.df === 2) || (USES[useKey].bands ? L[Math.max(0, L.length - 2)] : L[0]);
+}
+
 /** One summary row (+ per-level rows) for the result on screen. */
 function summariseOption(L) {
   const S = result.sensors, all = Array.from({ length: S.count }, (_, i) => i), st = areaStats(all), lines = activeLines();
+  const T = targetLine(), tDF = T ? lineDF(T) : 2;
   const floors = result.levels.map((lv, i) => {
-    const f = areaStats(lv.idx), r = floorRating(f);
-    return { level: levelName(i), area: f.area, mean: f.mean, med: f.med, rating: r.label, pass: r.pass, fr: lines.map((l) => f.frac(lineDF(l))) };
+    const f = areaStats(lv.idx), r = floorRating(f), ok = f.frac(tDF);
+    return { level: levelName(i), z: lv.z, area: f.area, mean: f.mean, med: f.med, p5: f.p5, rating: r.label, pass: r.pass,
+      fr: lines.map((l) => f.frac(lineDF(l))), ok, below: f.area * (1 - ok), below1: f.area * (1 - f.frac(Math.min(1, tDF))) };
   });
+  const below = floors.reduce((a, f) => a + f.below, 0);
   return { name: shortName(L.name), full: L.name, area: st.area, mean: st.mean, med: st.med, spacing: result.spacing,
-    fr: lines.map((l) => st.frac(lineDF(l))), good: floors.filter((f) => f.pass).length, nFloors: floors.length, floors };
+    fr: lines.map((l) => st.frac(lineDF(l))), ok: st.frac(tDF), below, good: floors.filter((f) => f.pass).length, nFloors: floors.length, floors,
+    target: T ? thrText(T) : 'DF 2%' };
+}
+
+/** Plain-language diagnosis of one option. */
+function diagnose(r) {
+  const F = r.floors, worst = [...F].sort((a, b) => a.ok - b.ok || a.mean - b.mean)[0];
+  const weak = F.filter((f) => f.below > 0.5 && f.ok < 0.995).sort((a, b) => b.below - a.below);
+  const half = Math.floor(F.length / 2), lowMean = F.slice(0, half).reduce((a, f) => a + f.mean, 0) / Math.max(1, half);
+  const upMean = F.slice(half).reduce((a, f) => a + f.mean, 0) / Math.max(1, F.length - half);
+  const pctTxt = (x) => `${Math.round(x * 100)}%`;
+  let issue, advice;
+  if (!weak.length) {
+    issue = `No daylight problem: every floor reaches ${r.target} on (almost) all of its area.`;
+    advice = `Weakest floor is ${worst.level} (mean DF ${fmtNum(worst.mean, 1)}%). There is room to make floors deeper or the façade less glazed.`;
+  } else {
+    const names = weak.slice(0, 4).map((f) => `${f.level} (${fmtInt(f.below)} m², ${pctTxt(1 - f.ok)} of the floor)`).join(', ');
+    issue = `${fmtInt(r.below)} m² (${pctTxt(r.below / r.area)} of the building) is below ${r.target}, mainly on ${names}${weak.length > 4 ? ` and ${weak.length - 4} more floor${weak.length - 4 > 1 ? 's' : ''}` : ''}.`;
+    const lower = lowMean < upMean * 0.85;
+    advice = lower
+      ? `The lower floors are the darkest (shaded by the floors above and the context). Reduce the floor-plate depth there, add a courtyard, light well or recesses, or raise the floor-to-floor height of those levels.`
+      : `The dark areas are the deep centres of the floor plates. Reduce the plan depth (aim for about 6–8 m from the façade to the darkest point) or open the plan with a courtyard or light well; place bathrooms, storage and cores in the darkest zones.`;
+  }
+  return { worst, issue, advice };
+}
+
+function rankRows(rows) {
+  return rows.filter((r) => !r.error).sort((a, b) => b.ok - a.ok || b.mean - a.mean);
 }
 
 function renderCmpTable(rows, cur) {
-  const lines = activeLines(), show = lines.slice(-2);
-  const idx = show.map((l) => lines.indexOf(l));
-  const ok = rows.filter((r) => !r.error);
-  const best = ok.length ? ok.reduce((a, b) => (b.good > a.good || (b.good === a.good && b.mean > a.mean) ? b : a)) : null;
-  const sorted = [...ok].sort((a, b) => b.good - a.good || b.mean - a.mean);
-  $('cmpOut').innerHTML = `<table class="cmp"><tr><th>Option</th><th>m²</th><th>mean DF</th>${show.map((l) => `<th title="${escapeHtml(l.label)}">≥${thrText(l).replace('DF ', '')}</th>`).join('')}<th title="Floors rated good / all floors">floors ✓</th></tr>` +
-    sorted.map((r) => `<tr class="${r === best ? 'best' : ''}${r.name === cur ? ' cur' : ''}"><td title="${escapeHtml(r.full)}">${escapeHtml(r.name)}</td><td>${fmtInt(r.area)}</td><td>${fmtNum(r.mean, 1)}%</td>${idx.map((i) => `<td>${Math.round(r.fr[i] * 100)}%</td>`).join('')}<td>${r.good}/${r.nFloors}</td></tr>`).join('') +
-    rows.filter((r) => r.error).map((r) => `<tr><td>${escapeHtml(r.name)}</td><td colspan="${3 + show.length}" style="text-align:left;color:#b0412e">${escapeHtml(r.error)}</td></tr>`).join('') +
-    '</table>' + (best ? `<p class="hint">Ranked by floors rated good, then mean DF. Best: <b>${escapeHtml(best.name)}</b>.</p>` : '') +
+  const ranked = rankRows(rows), best = ranked[0];
+  const T = ranked[0] ? ranked[0].target : 'DF 2%';
+  const bigArea = ranked.length ? ranked.reduce((a, b) => (b.area > a.area ? b : a)) : null;
+  $('cmpOut').innerHTML = `<table class="cmp"><tr><th>#</th><th>Option</th><th>m²</th><th>mean DF</th><th title="Share of floor area reaching ${escapeHtml(T)}">≥${escapeHtml(T.replace('DF ', ''))}</th><th>weakest floor</th></tr>` +
+    ranked.map((r, k) => { const d = diagnose(r); return `<tr class="${r === best ? 'best' : ''}${r.name === cur ? ' cur' : ''}"><td>${k + 1}</td><td title="${escapeHtml(r.full)}">${escapeHtml(r.name)}</td><td>${fmtInt(r.area)}</td><td>${fmtNum(r.mean, 1)}%</td><td>${Math.round(r.ok * 100)}%</td><td title="${escapeHtml(d.issue)}">${escapeHtml(d.worst.level.replace('Level ', ''))}</td></tr>`; }).join('') +
+    rows.filter((r) => r.error).map((r) => `<tr><td></td><td>${escapeHtml(r.name)}</td><td colspan="4" style="text-align:left;color:#b0412e">${escapeHtml(r.error)}</td></tr>`).join('') +
+    '</table>' +
+    (best ? `<p class="hint">Ranked by the share of floor area reaching ${escapeHtml(T)}, then mean DF. <b>Best daylight: ${escapeHtml(best.name)}</b>${bigArea && bigArea !== best ? `; most floor area: ${escapeHtml(bigArea.name)} (${fmtInt(bigArea.area)} m²)` : ''}. Hover a weakest floor for the diagnosis; the CSV has the full findings.</p>` : '') +
     (cmpLast ? '<div class="runs" style="grid-template-columns:1fr 1fr;margin-top:6px"><button id="cmpCsv">Download CSV</button><button id="cmpZip">Download all (.zip)</button></div>' : '');
   if (cmpLast) {
-    $('cmpCsv').onclick = () => download(baseName() + '_options_daylight.csv', new Blob([cmpLast.csv], { type: 'text/csv' }));
+    $('cmpCsv').onclick = () => download(baseName() + '_options_daylight.csv', new Blob(['﻿' + cmpLast.csv], { type: 'text/csv' }));
     $('cmpZip').onclick = () => download(baseName() + '_options_daylight.zip', new Blob([cmpLast.zip], { type: 'application/zip' }));
   }
 }
 
+/** Readable CSV: 1) ranking, 2) diagnosis per option, 3) level-by-level figures. */
 function cmpCSV(rows) {
-  const lines = activeLines(), q = (x) => '"' + String(x).replace(/"/g, '""') + '"';
-  const thr = lines.map((l) => `pct_area_ge_${thrText(l).replace(/[^\w.]+/g, '')}`);
-  const out = [['option', 'level', 'area_m2', 'mean_DF_pct', 'median_DF_pct', 'rating', ...thr, 'floors_good', 'floors', 'grid_m'].join(',')];
-  for (const r of rows) {
-    if (r.error) { out.push([q(r.name), q('error: ' + r.error)].join(',')); continue; }
-    out.push([q(r.name), q('ALL'), r.area.toFixed(0), r.mean.toFixed(2), r.med.toFixed(2), '', ...r.fr.map((f) => (f * 100).toFixed(1)), r.good, r.nFloors, r.spacing].join(','));
-    for (const f of r.floors) out.push([q(r.name), q(f.level), f.area.toFixed(0), f.mean.toFixed(2), f.med.toFixed(2), q(f.rating), ...f.fr.map((x) => (x * 100).toFixed(1)), '', '', r.spacing].join(','));
+  const lines = activeLines(), q = (x) => '"' + String(x).replace(/"/g, '""') + '"', row = (a) => a.map((x) => (typeof x === 'number' ? x : q(x))).join(',');
+  const ranked = rankRows(rows), T = ranked[0] ? ranked[0].target : 'DF 2%';
+  const out = [];
+  out.push(row([`DAYLIGHT COMPARISON OF MASSING OPTIONS · ${baseName()}`]));
+  out.push(row([`${site.label} · ${USES[useKey].name} · CIE overcast sky · grid ${result ? result.spacing : ''} m · target used for the ranking: ${T} (share of floor area)`]));
+  out.push('');
+  out.push(row(['1. RANKING (best first)']));
+  out.push(row(['Rank', 'Option', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', `Floor area reaching ${T} (%)`, `Floor area below ${T} (m²)`, 'Floors rated good', 'Weakest floor', 'Mean DF of weakest floor (%)']));
+  ranked.forEach((r, k) => {
+    const d = diagnose(r);
+    out.push(row([k + 1, r.name, Math.round(r.area), +r.mean.toFixed(1), +r.med.toFixed(1), +(r.ok * 100).toFixed(1), Math.round(r.below), `${r.good} of ${r.nFloors}`, d.worst.level, +d.worst.mean.toFixed(1)]));
+  });
+  for (const r of rows.filter((x) => x.error)) out.push(row(['–', r.name, 'not calculated: ' + r.error]));
+  if (ranked.length) {
+    const best = ranked[0], big = ranked.reduce((a, b) => (b.area > a.area ? b : a));
+    out.push(row([`Best daylight: ${best.name} (${(best.ok * 100).toFixed(0)}% of the floor area reaches ${T}, mean DF ${fmtNum(best.mean, 1)}%).` +
+      (big !== best ? ` Most floor area: ${big.name} (${fmtInt(big.area)} m², ${(big.ok * 100).toFixed(0)}% reaching ${T}).` : '')]));
+  }
+  out.push('');
+  out.push(row(['2. DIAGNOSIS PER OPTION']));
+  out.push(row(['Option', 'Main problem', 'How to improve']));
+  for (const r of ranked) { const d = diagnose(r); out.push(row([r.name, d.issue, d.advice])); }
+  out.push('');
+  out.push(row(['3. LEVEL BY LEVEL']));
+  out.push(row(['Option', 'Level', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', 'Rating', ...lines.map((l) => `Area with ${thrText(l)} or more (%)`), `Area below ${T} (m²)`]));
+  for (const r of ranked) {
+    for (const f of r.floors) out.push(row([r.name, f.level, Math.round(f.area), +f.mean.toFixed(2), +f.med.toFixed(2), f.rating, ...f.fr.map((x) => +(x * 100).toFixed(1)), Math.round(f.below)]));
+    out.push(row([r.name, 'WHOLE BUILDING', Math.round(r.area), +r.mean.toFixed(2), +r.med.toFixed(2), `${r.good} of ${r.nFloors} floors good`, ...r.fr.map((x) => +(x * 100).toFixed(1)), Math.round(r.below)]));
   }
   return out.join('\n');
 }
@@ -1483,7 +1547,7 @@ $('cmpRun').onclick = async () => {
   if ($('cmpImages').checked && !hasGL) setStatus('images need WebGL, which is off in this browser: running the numbers only');
   cmpRunning = true; cmpStop = false; cmpLast = null;
   const btn = $('cmpRun'); btn.textContent = 'Stop'; btn.classList.add('busy');
-  const rows = [], files = {}, t0 = performance.now(), keepMode = displayMode === 'sun' || displayMode === 'rad' ? 'zone' : displayMode;
+  const rows = [], files = {}, t0 = performance.now(), keepMode = $('cmpMode').value;
   $('cmpOut').innerHTML = '';
   opts.forEach((L) => cmpMark(L, 'waiting'));
   try {
@@ -1496,13 +1560,13 @@ $('cmpRun').onclick = async () => {
       $('cmpEta').textContent = `Option ${k + 1} of ${opts.length}: ${shortName(L.name)}${eta}`;
       cmpMark(L, 'running…');
       await run('df');
-      if (keepMode !== displayMode && result && result.df) setMode(keepMode);
+      if (result && result.df) setMode(keepMode);
       if (cmpStop) { cmpMark(L, 'stopped'); break; }
       if (!result || !result.df || result.key !== gridKey(getOpts())) {
         rows.push({ name: shortName(L.name), full: L.name, error: $('status').textContent || 'failed' }); cmpMark(L, 'failed');
       } else {
         const row = summariseOption(L); rows.push(row);
-        cmpMark(L, `${fmtNum(row.mean, 1)}% · ${row.good}/${row.nFloors} ✓`);
+        cmpMark(L, `mean ${fmtNum(row.mean, 1)}% · ${Math.round(row.ok * 100)}% ≥ ${row.target.replace("DF ", "")}`);
         if (images) {
           cmpMark(L, 'image…');
           await new Promise((r) => setTimeout(r, 30));
@@ -1510,13 +1574,13 @@ $('cmpRun').onclick = async () => {
             const out = await makeExploded(shortName(L.name));
             files[`${String(k + 1).padStart(2, '0')}_${safeName(L.name)}_exploded_${out.key}.png`] = new Uint8Array(await out.blob.arrayBuffer());
           } catch (err) { console.error(err); }
-          cmpMark(L, `${fmtNum(row.mean, 1)}% · ${row.good}/${row.nFloors} ✓`);
+          cmpMark(L, `mean ${fmtNum(row.mean, 1)}% · ${Math.round(row.ok * 100)}% ≥ ${row.target.replace("DF ", "")}`);
         }
       }
       renderCmpTable(rows, shortName(L.name));
     }
     const csv = cmpCSV(rows);
-    files[baseName() + '_options_daylight.csv'] = strToU8(csv);
+    files[baseName() + '_options_daylight.csv'] = strToU8('\ufeff' + csv);
     cmpLast = { csv, zip: zipSync(files, { level: 0 }) };
     renderCmpTable(rows);
     const n = rows.filter((r) => !r.error).length;

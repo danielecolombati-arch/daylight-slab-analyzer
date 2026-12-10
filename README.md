@@ -125,13 +125,16 @@ MIT
 
 ## Comparing massing options
 
-Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by floors rated good, then mean DF. **Download CSV** gives the totals and per-floor figures of every option, and **Download all (.zip)** adds an exploded image of each option when that box is ticked.
+Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by the share of floor area reaching the target (DF 2% for residential), then mean DF. **Download CSV** opens with the ranking and a plain-language diagnosis per option (weakest floors, area below target, how to improve), followed by the level-by-level figures; and **Download all (.zip)** adds an exploded image of each option when that box is ticked.
 
 ## Saved view
 
 **Save view** in the toolbar stores the current camera angle (it is kept in this browser for later visits). **Saved view** brings the camera back to it, and with **Use the saved view angle** ticked, the exploded images (single and in the comparison) all use that angle, so the options can be compared side by side.
 
-## Exploded image labels
+## Exploded image spacing and labels
+
+**Automatic floor separation** (on by default) spaces the floors from the view angle and the floor footprint so that no floor hides the one below; the image grows taller (up to about 40 megapixels) to keep the floors large. Untick it to set the separation by hand.
+
 
 Level labels adapt to the spacing between floors: full detail when there is room, a compact or one-line version (coloured chips with the share of floor area in each band) when floors are close, and, if needed, the labels are spread out with leader lines. The image grows wider or taller rather than letting text overlap.
 
