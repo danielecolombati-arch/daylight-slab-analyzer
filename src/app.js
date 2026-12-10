@@ -10,6 +10,7 @@ import { buildSunSamples } from './sun.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { zipSync, strToU8 } from 'three/addons/libs/fflate.module.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_POINTS = 400000;
@@ -344,6 +345,7 @@ function setSeg(on, off) { $(on).classList.add('on'); $(off).classList.remove('o
 
 // ------------------------------------------------------------------ layer table
 function renderLayerTable() {
+  renderCmpList();
   const tb = $('layerRows'); tb.innerHTML = '';
   model.layers.forEach((L) => {
     if (!L.tris) return;
@@ -1244,12 +1246,8 @@ function exportLegend() {
     ticks: [0, 1, 2, 3, 4].map((i) => fmtNum(lo + (hi - lo) * i / 4, hi - lo >= 20 ? 0 : 1) + M.unit + (i === 4 ? '+' : '')) };
 }
 
-$('exRun').onclick = async () => {
-  if (!result) return;
-  if (!hasGL) { setStatus('the exploded view needs WebGL, which is off in this browser: open the app in a normal browser tab'); return; }
-  const btn = $('exRun'); btn.disabled = true; btn.textContent = 'Rendering…';
-  await new Promise((r) => setTimeout(r, 30));
-  try {
+/** Render the exploded axonometric of the current result; returns { blob, width, height, key }. */
+async function makeExploded(titleExtra = '') {
     const L = activeLines(), U = USES[useKey];
     const layers = [];
     model.objects.forEach((o) => {
@@ -1275,19 +1273,31 @@ $('exRun').onclick = async () => {
         return [`${fmtNum(st.area, 0)} m² analysed · daylight: ${rt.label.toLowerCase()} ${rt.pass ? '✓' : rt.cls === 'mid' ? '~' : '✗'}`, ...BB.map((B, i) => ({ color: B.color, text: `${Math.round((st.frac(B.min) - (i + 1 < BB.length ? st.frac(BB[i + 1].min) : 0)) * 100)}% ${B.short.toLowerCase()} · ${B.label}` })).reverse()];
       return [`${fmtNum(st.area, 0)} m² analysed`, ...[...L].reverse().map((l) => ({ color: l.color, text: `${Math.round(st.frac(lineDF(l)) * 100)}% ≥ ${thrText(l)} · ${l.label.split(' (')[0]}` }))];
     });
-    const viewDir = camera.position.clone().sub(controls.target);
+    const viewDir = $('exSaved').checked && savedView
+      ? new THREE.Vector3().fromArray(savedView.pos).sub(new THREE.Vector3().fromArray(savedView.target))
+      : camera.position.clone().sub(controls.target);
     const out = await renderExploded({
       layers, sensors: result.sensors, df: M ? M.values : result.df, levels: result.levels, spacing: result.spacing, north: getNorth(),
       names: result.levels.map((_, i) => levelName(i)), stats,
       ramp: exportRamp(), lines: $('exLines').checked && !sunMode ? L.map((l) => ({ df: displayMode === 'lux' ? lineDF(l) * result.eext / 100 : lineDF(l), color: l.color })) : [],
       gap: Math.max(0, parseFloat($('exGap').value) || 0), width: parseInt($('exWidth').value, 10), roof: $('exRoof').checked, slabs: $('exSlabs').checked,
       viewDir, legend: exportLegend(),
-      title: baseName(), subtitle: sunMode ? `${(result.sunMeta || result.radMeta).site} · ${U.name} · ${M.title} · True North ${fmtNum(getNorth(), 0)}°` : `${site.label} · ${U.name} · CIE overcast sky, median diffuse illuminance ${fmtInt(result.eext)} lx (EN 17037)`,
+      title: baseName() + (titleExtra ? ' · ' + titleExtra : ''), subtitle: sunMode ? `${(result.sunMeta || result.radMeta).site} · ${U.name} · ${M.title} · True North ${fmtNum(getNorth(), 0)}°` : `${site.label} · ${U.name} · CIE overcast sky, median diffuse illuminance ${fmtInt(result.eext)} lx (EN 17037)`,
     });
+    return { ...out, key: M ? M.key : 'zones' };
+}
+
+$('exRun').onclick = async () => {
+  if (!result) return;
+  if (!hasGL) { setStatus('the exploded view needs WebGL, which is off in this browser: open the app in a normal browser tab'); return; }
+  const btn = $('exRun'); btn.disabled = true; btn.textContent = 'Rendering…';
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    const out = await makeExploded();
     const url = URL.createObjectURL(out.blob);
     $('mImg').src = url; $('mInfo').textContent = `${out.width} × ${out.height} px`;
     $('modal').hidden = false;
-    $('mDownload').onclick = () => download(baseName() + `_exploded_${M ? M.key : 'zones'}.png`, out.blob);
+    $('mDownload').onclick = () => download(baseName() + `_exploded_${out.key}.png`, out.blob);
     $('mClose').onclick = () => { $('modal').hidden = true; URL.revokeObjectURL(url); };
   } catch (err) {
     console.error(err); setStatus('export error: ' + (err.message || err));
@@ -1372,3 +1382,146 @@ function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&am
 
 // expose for automated tests
 window.__daylight = { setNorth, getNorth, get levelNames() { return levelNames; }, setUse, loadEPW, run, loadFile, get result() { return result; }, get model() { return model; }, setModel, makeDemo };
+
+
+// ------------------------------------------------------------------ saved camera view
+let savedView = null;
+try { savedView = JSON.parse(localStorage.getItem('dsa.savedView') || 'null'); } catch { savedView = null; }
+function updateViewUI() {
+  $('viewGo').disabled = !savedView;
+  $('exSavedInfo').textContent = savedView ? `(saved at ${savedView.when})` : '(no view saved yet)';
+  if (!$('exSaved').dataset.touched) $('exSaved').checked = !!savedView;
+}
+function applySavedView() {
+  if (!savedView) return;
+  camera.position.fromArray(savedView.pos); controls.target.fromArray(savedView.target);
+  const d = camera.position.distanceTo(controls.target) || 10;
+  camera.near = d / 800; camera.far = d * 40; camera.updateProjectionMatrix();
+  setSeg('v3d', 'vPlan'); controls.update();
+}
+$('viewSave').onclick = () => {
+  savedView = { pos: camera.position.toArray(), target: controls.target.toArray(), when: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+  try { localStorage.setItem('dsa.savedView', JSON.stringify(savedView)); } catch { /* storage unavailable: keep it for this session */ }
+  updateViewUI();
+  setStatus('view saved: “Saved view” brings the camera back; exports and the comparison use this angle');
+};
+$('viewGo').onclick = applySavedView;
+$('exSaved').onchange = () => { $('exSaved').dataset.touched = '1'; };
+updateViewUI();
+
+// ------------------------------------------------------------------ compare massing options
+const cmpSkip = new Set();
+let cmpRunning = false, cmpStop = false, cmpLast = null;
+const massLayers = () => (model ? model.layers.filter((L) => L.role === 'mass' && L.tris > 0)
+  .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })) : []);
+const shortName = (n) => n.split('::').pop().trim();
+const safeName = (n) => shortName(n).replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'option';
+function renderCmpList() {
+  const box = $('cmpList'); if (!box) return;
+  const M = massLayers();
+  $('s-compare').classList.toggle('disabled', M.length < 1);
+  if (cmpRunning) return;
+  box.innerHTML = M.length ? '' : '<p class="hint">No layer has the Massing role.</p>';
+  M.forEach((L) => {
+    const lab = document.createElement('label');
+    lab.innerHTML = `<input type="checkbox" ${cmpSkip.has(L.index) ? '' : 'checked'}><span class="sw" style="background:${L.color}"></span><span title="${escapeHtml(L.name)}">${escapeHtml(shortName(L.name))}</span><span class="st"></span>`;
+    lab.querySelector('input').onchange = (e) => { if (e.target.checked) cmpSkip.delete(L.index); else cmpSkip.add(L.index); };
+    lab.dataset.layer = L.index;
+    box.appendChild(lab);
+  });
+}
+function cmpMark(L, text) {
+  const lab = $('cmpList').querySelector(`label[data-layer="${L.index}"] .st`); if (lab) lab.textContent = text;
+}
+
+/** One summary row (+ per-level rows) for the result on screen. */
+function summariseOption(L) {
+  const S = result.sensors, all = Array.from({ length: S.count }, (_, i) => i), st = areaStats(all), lines = activeLines();
+  const floors = result.levels.map((lv, i) => {
+    const f = areaStats(lv.idx), r = floorRating(f);
+    return { level: levelName(i), area: f.area, mean: f.mean, med: f.med, rating: r.label, pass: r.pass, fr: lines.map((l) => f.frac(lineDF(l))) };
+  });
+  return { name: shortName(L.name), full: L.name, area: st.area, mean: st.mean, med: st.med, spacing: result.spacing,
+    fr: lines.map((l) => st.frac(lineDF(l))), good: floors.filter((f) => f.pass).length, nFloors: floors.length, floors };
+}
+
+function renderCmpTable(rows, cur) {
+  const lines = activeLines(), show = lines.slice(-2);
+  const idx = show.map((l) => lines.indexOf(l));
+  const ok = rows.filter((r) => !r.error);
+  const best = ok.length ? ok.reduce((a, b) => (b.good > a.good || (b.good === a.good && b.mean > a.mean) ? b : a)) : null;
+  const sorted = [...ok].sort((a, b) => b.good - a.good || b.mean - a.mean);
+  $('cmpOut').innerHTML = `<table class="cmp"><tr><th>Option</th><th>m²</th><th>mean DF</th>${show.map((l) => `<th title="${escapeHtml(l.label)}">≥${thrText(l).replace('DF ', '')}</th>`).join('')}<th title="Floors rated good / all floors">floors ✓</th></tr>` +
+    sorted.map((r) => `<tr class="${r === best ? 'best' : ''}${r.name === cur ? ' cur' : ''}"><td title="${escapeHtml(r.full)}">${escapeHtml(r.name)}</td><td>${fmtInt(r.area)}</td><td>${fmtNum(r.mean, 1)}%</td>${idx.map((i) => `<td>${Math.round(r.fr[i] * 100)}%</td>`).join('')}<td>${r.good}/${r.nFloors}</td></tr>`).join('') +
+    rows.filter((r) => r.error).map((r) => `<tr><td>${escapeHtml(r.name)}</td><td colspan="${3 + show.length}" style="text-align:left;color:#b0412e">${escapeHtml(r.error)}</td></tr>`).join('') +
+    '</table>' + (best ? `<p class="hint">Ranked by floors rated good, then mean DF. Best: <b>${escapeHtml(best.name)}</b>.</p>` : '') +
+    (cmpLast ? '<div class="runs" style="grid-template-columns:1fr 1fr;margin-top:6px"><button id="cmpCsv">Download CSV</button><button id="cmpZip">Download all (.zip)</button></div>' : '');
+  if (cmpLast) {
+    $('cmpCsv').onclick = () => download(baseName() + '_options_daylight.csv', new Blob([cmpLast.csv], { type: 'text/csv' }));
+    $('cmpZip').onclick = () => download(baseName() + '_options_daylight.zip', new Blob([cmpLast.zip], { type: 'application/zip' }));
+  }
+}
+
+function cmpCSV(rows) {
+  const lines = activeLines(), q = (x) => '"' + String(x).replace(/"/g, '""') + '"';
+  const thr = lines.map((l) => `pct_area_ge_${thrText(l).replace(/[^\w.]+/g, '')}`);
+  const out = [['option', 'level', 'area_m2', 'mean_DF_pct', 'median_DF_pct', 'rating', ...thr, 'floors_good', 'floors', 'grid_m'].join(',')];
+  for (const r of rows) {
+    if (r.error) { out.push([q(r.name), q('error: ' + r.error)].join(',')); continue; }
+    out.push([q(r.name), q('ALL'), r.area.toFixed(0), r.mean.toFixed(2), r.med.toFixed(2), '', ...r.fr.map((f) => (f * 100).toFixed(1)), r.good, r.nFloors, r.spacing].join(','));
+    for (const f of r.floors) out.push([q(r.name), q(f.level), f.area.toFixed(0), f.mean.toFixed(2), f.med.toFixed(2), q(f.rating), ...f.fr.map((x) => (x * 100).toFixed(1)), '', '', r.spacing].join(','));
+  }
+  return out.join('\n');
+}
+
+$('cmpRun').onclick = async () => {
+  if (cmpRunning) { cmpStop = true; if (running) cancel(); return; }
+  if (running) { setStatus('wait for the current calculation to finish'); return; }
+  const opts = massLayers().filter((L) => !cmpSkip.has(L.index));
+  if (!opts.length) { setStatus('tick at least one massing option'); return; }
+  const images = $('cmpImages').checked && hasGL;
+  if ($('cmpImages').checked && !hasGL) setStatus('images need WebGL, which is off in this browser: running the numbers only');
+  cmpRunning = true; cmpStop = false; cmpLast = null;
+  const btn = $('cmpRun'); btn.textContent = 'Stop'; btn.classList.add('busy');
+  const rows = [], files = {}, t0 = performance.now(), keepMode = displayMode === 'sun' || displayMode === 'rad' ? 'zone' : displayMode;
+  $('cmpOut').innerHTML = '';
+  opts.forEach((L) => cmpMark(L, 'waiting'));
+  try {
+    for (let k = 0; k < opts.length && !cmpStop; k++) {
+      const L = opts[k];
+      for (const M of massLayers()) M.on = M === L;
+      renderLayerTable(); // list keeps its progress marks while running
+      styleModel(); updateEstimate();
+      const el = (performance.now() - t0) / 1000, eta = k ? ` · about ${fmtDur(el / k * (opts.length - k))} left` : '';
+      $('cmpEta').textContent = `Option ${k + 1} of ${opts.length}: ${shortName(L.name)}${eta}`;
+      cmpMark(L, 'running…');
+      await run('df');
+      if (keepMode !== displayMode && result && result.df) setMode(keepMode);
+      if (cmpStop) { cmpMark(L, 'stopped'); break; }
+      if (!result || !result.df || result.key !== gridKey(getOpts())) {
+        rows.push({ name: shortName(L.name), full: L.name, error: $('status').textContent || 'failed' }); cmpMark(L, 'failed');
+      } else {
+        const row = summariseOption(L); rows.push(row);
+        cmpMark(L, `${fmtNum(row.mean, 1)}% · ${row.good}/${row.nFloors} ✓`);
+        if (images) {
+          cmpMark(L, 'image…');
+          await new Promise((r) => setTimeout(r, 30));
+          try {
+            const out = await makeExploded(shortName(L.name));
+            files[`${String(k + 1).padStart(2, '0')}_${safeName(L.name)}_exploded_${out.key}.png`] = new Uint8Array(await out.blob.arrayBuffer());
+          } catch (err) { console.error(err); }
+          cmpMark(L, `${fmtNum(row.mean, 1)}% · ${row.good}/${row.nFloors} ✓`);
+        }
+      }
+      renderCmpTable(rows, shortName(L.name));
+    }
+    const csv = cmpCSV(rows);
+    files[baseName() + '_options_daylight.csv'] = strToU8(csv);
+    cmpLast = { csv, zip: zipSync(files, { level: 0 }) };
+    renderCmpTable(rows);
+    const n = rows.filter((r) => !r.error).length;
+    $('cmpEta').textContent = `${cmpStop ? 'Stopped' : 'Done'}: ${n} option${n === 1 ? '' : 's'} in ${fmtDur((performance.now() - t0) / 1000)}${images ? `, ${Object.keys(files).length - 1} images` : ''}. The last option stays switched on in the Layers table.`;
+  } finally {
+    cmpRunning = false; btn.textContent = 'Run comparison'; btn.classList.remove('busy');
+  }
+};

@@ -122,3 +122,16 @@ test/                 engine tests, end-to-end test, sample .3dm generator
 ## License
 
 MIT
+
+## Comparing massing options
+
+Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by floors rated good, then mean DF. **Download CSV** gives the totals and per-floor figures of every option, and **Download all (.zip)** adds an exploded image of each option when that box is ticked.
+
+## Saved view
+
+**Save view** in the toolbar stores the current camera angle (it is kept in this browser for later visits). **Saved view** brings the camera back to it, and with **Use the saved view angle** ticked, the exploded images (single and in the comparison) all use that angle, so the options can be compared side by side.
+
+## Exploded image labels
+
+Level labels adapt to the spacing between floors: full detail when there is room, a compact or one-line version (coloured chips with the share of floor area in each band) when floors are close, and, if needed, the labels are spread out with leader lines. The image grows wider or taller rather than letting text overlap.
+

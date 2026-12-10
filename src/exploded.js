@@ -258,26 +258,9 @@ export async function renderExploded(o) {
   const legCols = lg.items ? 2 : 1, legRows = lg.items ? Math.ceil(lg.items.length / legCols) : 2 + (lg.items2 && lg.items2.length ? lg.items2.length : 0);
   const legH = 70 * u + legRows * 44 * u;
   const topPad = Math.round(W * 0.075), botPad = Math.round(legH + 70 * u);
-  const Hc = Hr + topPad + botPad;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = Hc;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, Hc);
-  ctx.drawImage(canvas3d, 0, topPad);
+  let Hc = Hr + topPad + botPad;
   const proj = (x, y, z) => { const p = new THREE.Vector3(x, y, z).project(cam); return [(p.x + 1) / 2 * Wr, (1 - p.y) / 2 * Hr + topPad]; };
 
-  // dashed guides between stacked floors (footprint corners)
-  ctx.save(); ctx.strokeStyle = 'rgba(60,60,60,0.55)'; ctx.lineWidth = Math.max(1, 1.2 * u); ctx.setLineDash([9 * u, 7 * u]);
-  const corners = [[fx0, fy0], [fx1, fy0], [fx1, fy1], [fx0, fy1]];
-  for (let i = 0; i + 1 < sliceBoxes.length; i++) {
-    const a = sliceBoxes[i], b = sliceBoxes[i + 1];
-    const za = (a.slice.level >= 0 ? levels[a.slice.level].z : a.slice.z0) + a.off;
-    const zb = (b.slice.level >= 0 ? levels[b.slice.level].z : b.slice.z0) + b.off;
-    for (const [x, y] of corners) {
-      const p = proj(x, y, za), q = proj(x, y, zb);
-      ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(...q); ctx.stroke();
-    }
-  }
-  ctx.restore();
 
   // brackets + labels: one anchor per slice (its floor level), brackets never overlap
   const scr = sliceBoxes.map((s) => {
@@ -297,22 +280,108 @@ export async function renderExploded(o) {
     scr[i].y0 = scr[i].yc - half; scr[i].y1 = scr[i].yc + half;
   });
   const bx = Math.min(Wr + 30 * u, Math.max(...scr.map((s) => s.x1)) + 50 * u);
-  ctx.strokeStyle = '#1d1f22'; ctx.lineWidth = 2.4 * u; ctx.fillStyle = '#1d1f22';
-  sliceBoxes.forEach((s, i) => {
-    const sc = scr[i], y0 = sc.y0, y1 = sc.y1, tick = 22 * u;
-    ctx.beginPath(); ctx.moveTo(bx - tick, y0); ctx.lineTo(bx, y0); ctx.lineTo(bx, y1); ctx.lineTo(bx - tick, y1); ctx.stroke();
+  // Labels: pick the most detailed layout that fits the spacing between floors.
+  //  full    = name + one line per band;  compact = name + area/rating + one row of coloured % chips;
+  //  mini    = name and chips on one line. If even that is too tall, labels are spread apart with leader lines.
+  const labelOf = (s) => {
     const name = s.slice.level >= 0 ? o.names[s.slice.level] : 'Roof';
     const extra = s.slice.level >= 0 ? (o.stats[s.slice.level] || []) : [];
-    const lh = 34 * u, total = 46 * u + extra.length * lh;
-    let ty = (y0 + y1) / 2 - total / 2 + 36 * u;
-    ctx.fillStyle = '#1d1f22'; ctx.font = font(40 * u, 600); ctx.fillText(name, bx + 30 * u, ty);
+    return { name, text: extra.filter((l) => typeof l === 'string'), chips: extra.filter((l) => typeof l !== 'string') };
+  };
+  const labels = sliceBoxes.map(labelOf);
+  const LH = { full: 34 * u, compact: 32 * u, mini: 0 };
+  const blockH = (L, mode) => {
+    if (mode === 'full') return 46 * u + (L.text.length + L.chips.length) * LH.full;
+    if (mode === 'compact') return 46 * u + (L.text.length ? LH.compact : 0) + (L.chips.length ? LH.compact : 0);
+    return 46 * u;
+  };
+  const sorted = scr.map((s, i) => i).sort((a, b) => scr[a].yc - scr[b].yc);
+  let minGap = Infinity;
+  for (let k = 1; k < sorted.length; k++) minGap = Math.min(minGap, scr[sorted[k]].yc - scr[sorted[k - 1]].yc);
+  const maxBlock = (mode) => Math.max(...labels.map((L) => blockH(L, mode)));
+  const lpad = 14 * u;
+  const mode = ['full', 'compact', 'mini'].find((m) => maxBlock(m) + lpad <= minGap) || 'mini';
+  // label centres: start at the bracket centre, then push apart so blocks never overlap
+  const cy = scr.map((s) => (s.y0 + s.y1) / 2), hh = labels.map((L) => blockH(L, mode) / 2 + lpad / 2);
+  for (let it = 0; it < 200; it++) {
+    let moved = false;
+    for (let k = 1; k < sorted.length; k++) {
+      const a = sorted[k - 1], b = sorted[k], need = hh[a] + hh[b] - (cy[b] - cy[a]);
+      if (need > 0.5) { cy[a] -= need / 2; cy[b] += need / 2; moved = true; }
+    }
+    if (!moved) break;
+  }
+  const spread = sorted.some((i) => Math.abs(cy[i] - (scr[i].y0 + scr[i].y1) / 2) > 2 * u);
+  const lx = bx + (spread ? 90 * u : 30 * u);
+  // room for the labels: widen / heighten the image instead of letting text run off or overlap
+  const mctx = document.createElement('canvas').getContext('2d');
+  const thrOf = (c) => { const t = c.text.split('· ').pop().replace(/^DF\s*/, '').replace(/\s+/g, ''); return t; };
+  const chipsW = (chips) => { let w = 0; for (const c of chips) { mctx.font = font(27 * u); w += 30 * u + mctx.measureText(c.text.split(' ')[0]).width + 10 * u; mctx.font = font(22 * u); w += mctx.measureText(thrOf(c)).width + 30 * u; } return w; };
+  const labelW = Math.max(...labels.map((L) => {
+    mctx.font = font(40 * u, 600); const nW = mctx.measureText(L.name).width;
+    mctx.font = font(27 * u);
+    if (mode === 'mini') return nW + 30 * u + chipsW(L.chips);
+    if (mode === 'compact') return Math.max(nW, mctx.measureText(L.text.join(' · ')).width, chipsW(L.chips));
+    return Math.max(nW, ...L.text.map((t) => mctx.measureText(t).width), ...L.chips.map((c) => 36 * u + mctx.measureText(c.text).width));
+  }));
+  const Wc = Math.max(W, Math.ceil(lx + labelW + 70 * u));
+  const lTop = Math.min(...cy.map((c, i) => c - hh[i])), lBot = Math.max(...cy.map((c, i) => c + hh[i]));
+  const extraTop = Math.max(0, Math.ceil(topPad * 0.6 - lTop)), extraBot = Math.max(0, Math.ceil(lBot - (Hr + topPad)));
+  const cv = document.createElement('canvas'); cv.width = Wc; cv.height = Hc + extraTop + extraBot; Hc += extraBot;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.translate(0, extraTop);
+  ctx.drawImage(canvas3d, 0, topPad);
+  // dashed guides between stacked floors (footprint corners)
+  ctx.save(); ctx.strokeStyle = 'rgba(60,60,60,0.55)'; ctx.lineWidth = Math.max(1, 1.2 * u); ctx.setLineDash([9 * u, 7 * u]);
+  const corners = [[fx0, fy0], [fx1, fy0], [fx1, fy1], [fx0, fy1]];
+  for (let i = 0; i + 1 < sliceBoxes.length; i++) {
+    const a = sliceBoxes[i], b = sliceBoxes[i + 1];
+    const za = (a.slice.level >= 0 ? levels[a.slice.level].z : a.slice.z0) + a.off;
+    const zb = (b.slice.level >= 0 ? levels[b.slice.level].z : b.slice.z0) + b.off;
+    for (const [x, y] of corners) {
+      const p = proj(x, y, za), q = proj(x, y, zb);
+      ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(...q); ctx.stroke();
+    }
+  }
+  ctx.restore();
+  const chipRow = (chips, x, y) => {
+    ctx.font = font(27 * u);
+    for (const c of chips) {
+      const pct = c.text.split(' ')[0];
+      ctx.fillStyle = c.color; ctx.fillRect(x, y - 19 * u, 22 * u, 22 * u);
+      ctx.font = font(27 * u); ctx.fillStyle = '#3a3c40'; ctx.fillText(pct, x + 30 * u, y);
+      x += 30 * u + ctx.measureText(pct).width + 10 * u;
+      const th = thrOf(c); ctx.font = font(22 * u); ctx.fillStyle = '#8a8d92'; ctx.fillText(th, x, y);
+      x += ctx.measureText(th).width + 30 * u;
+    }
+    return x;
+  };
+  ctx.strokeStyle = '#1d1f22'; ctx.lineWidth = 2.4 * u; ctx.fillStyle = '#1d1f22';
+  sliceBoxes.forEach((s, i) => {
+    const sc = scr[i], y0 = sc.y0, y1 = sc.y1, tick = 22 * u, L = labels[i];
+    ctx.strokeStyle = '#1d1f22'; ctx.lineWidth = 2.4 * u;
+    ctx.beginPath(); ctx.moveTo(bx - tick, y0); ctx.lineTo(bx, y0); ctx.lineTo(bx, y1); ctx.lineTo(bx - tick, y1); ctx.stroke();
+    const mid = (y0 + y1) / 2, total = blockH(L, mode);
+    if (spread) { // leader from the bracket to its label
+      ctx.lineWidth = 1.6 * u; ctx.strokeStyle = '#8a8d92';
+      ctx.beginPath(); ctx.moveTo(bx, mid); ctx.lineTo(bx + 30 * u, mid); ctx.lineTo(lx - 14 * u, cy[i]); ctx.stroke();
+    }
+    let ty = cy[i] - total / 2 + 36 * u;
+    ctx.fillStyle = '#1d1f22'; ctx.font = font(40 * u, 600); ctx.fillText(L.name, lx, ty);
+    if (mode === 'mini') { chipRow(L.chips, lx + ctx.measureText(L.name).width + 30 * u, ty); return; }
     ctx.font = font(27 * u); ctx.fillStyle = '#55585d';
-    for (const line of extra) {
-      ty += lh;
-      if (typeof line === 'string') ctx.fillText(line, bx + 30 * u, ty);
+    if (mode === 'compact') {
+      if (L.text.length) { ty += LH.compact; ctx.fillText(L.text.join(' · '), lx, ty); }
+      if (L.chips.length) { ty += LH.compact; chipRow(L.chips, lx, ty); }
+      return;
+    }
+    for (const line of [...L.text, ...L.chips]) {
+      ty += LH.full;
+      if (typeof line === 'string') { ctx.fillStyle = '#55585d'; ctx.fillText(line, lx, ty); }
       else {
-        ctx.fillStyle = line.color; ctx.fillRect(bx + 30 * u, ty - 11 * u, 26 * u, 6 * u);
-        ctx.fillStyle = '#55585d'; ctx.fillText(line.text, bx + 66 * u, ty);
+        ctx.fillStyle = line.color; ctx.fillRect(lx, ty - 11 * u, 26 * u, 6 * u);
+        ctx.fillStyle = '#55585d'; ctx.fillText(line.text, lx + 36 * u, ty);
       }
     }
   });
@@ -361,5 +430,5 @@ export async function renderExploded(o) {
   renderer.dispose(); heatMat.uniforms.ramp.value.dispose();
   scene.traverse((x) => { x.geometry?.dispose(); });
   const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
-  return { blob, width: W, height: Hc };
+  return { blob, width: cv.width, height: cv.height };
 }
