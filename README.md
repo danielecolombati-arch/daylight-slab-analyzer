@@ -127,7 +127,7 @@ MIT
 
 ## Comparing massing options
 
-Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by the share of floor area reaching the target (DF 2% for residential), then mean DF. **Download Excel** gives a workbook with *Ranking*, *Diagnosis* (weakest floors, area below target, how to improve) and *Per floor* tabs; and **Excel + images (.zip)** adds an exploded image of each option when that box is ticked (DF map by default).
+Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by the share of floor area reaching the target (DF 2% for residential), then mean DF. **Download Excel** gives a workbook with *Ranking*, *Diagnosis* (weakest floors, area below target, how to improve) and *Per floor* tabs; a **comparison chart** (PNG, also shown in the panel) shows the options as stacked bars of floor area per daylight band, best first, plus a floor-by-floor map (green / amber / red by the share of each floor reaching DF 2%); and **All (.zip)** adds an exploded image of each option when that box is ticked (DF map by default).
 
 ## Saved view
 
