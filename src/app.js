@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Rhino3dmLoader } from 'three/addons/loaders/3DMLoader.js';
-import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js?v=202612101010';
-import { makeDemo } from './demo.js?v=202612101010';
-import { EN17037_CAPITALS, parseEPW } from './climate.js?v=202612101010';
-import { contourSegments } from './contour.js?v=202612101010';
-import { renderExploded } from './exploded.js?v=202612101010';
-import { buildSunSamples } from './sun.js?v=202612101010';
+import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js?v=202612101023';
+import { makeDemo } from './demo.js?v=202612101023';
+import { EN17037_CAPITALS, parseEPW } from './climate.js?v=202612101023';
+import { contourSegments } from './contour.js?v=202612101023';
+import { renderExploded } from './exploded.js?v=202612101023';
+import { buildSunSamples } from './sun.js?v=202612101023';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { zipSync, strToU8 } from 'three/addons/libs/fflate.module.js';
+import { makeXlsx } from './xlsx.js?v=202612101023';
 
 const $ = (id) => document.getElementById(id);
 const MAX_POINTS = 400000;
@@ -356,7 +357,7 @@ function renderLayerTable() {
     if (L.on === false) tr.className = 'off';
     tr.innerHTML = `<td class="on"><input type="checkbox" ${L.on !== false ? 'checked' : ''} title="${L.on !== false ? 'On: shown and calculated' : 'Off: hidden and not calculated'}"></td><td class="name" title="${escapeHtml(L.name)}"><span class="sw" style="background:${L.color}"></span>${escapeHtml(L.name)}</td>
       <td><select>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === L.role ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
-      <td>${rhoCell}</td><td>${tauCell}</td>`;
+      <td class="adv-col">${rhoCell}</td><td class="adv-col">${tauCell}</td>`;
     const sel = tr.querySelector('select');
     const onBox = tr.querySelector('td.on input');
     onBox.onchange = () => { L.on = onBox.checked; renderLayerTable(); styleModel(); updateEstimate(); buildNorthArrow(); };
@@ -459,6 +460,7 @@ function updateEstimate() {
   const slab = buildSlabTriangles();
   let area = 0;
   for (let i = 0; i < slab.pos.length; i += 9) area += horizontalArea(slab.pos.subarray(i, i + 9));
+  if ($('spacingAuto').checked && area > 0) { o.spacing = autoSpacing(area); $('spacing').value = o.spacing; }
   const pts = area / (o.spacing * o.spacing);
   const cores = navigator.hardwareConcurrency || 4;
   const sec = (pts * o.samples * (1.6 + o.maxBounces * 0.12)) / (1.2e6 * cores);
@@ -467,10 +469,14 @@ function updateEstimate() {
     : `<span class="warn" style="display:block">No layer set as <b>Slab</b> with horizontal surfaces.</span>`;
 }
 for (const id of ['spacing', 'quality']) $(id).addEventListener('input', updateEstimate);
+/** Automatic grid: 0.5 m unless the floor area would need more than ~150,000 points. */
+function autoSpacing(area) { return [0.5, 0.6, 0.75, 1, 1.25, 1.5, 2, 2.5, 3].find((sp) => area / (sp * sp) <= 150000) || 3; }
+$('spacingAuto').onchange = () => { $('spacing').disabled = $('spacingAuto').checked; updateEstimate(); };
+$('s-adv').addEventListener('toggle', () => document.body.classList.toggle('adv', $('s-adv').open));
 
 // ------------------------------------------------------------------ run
 let workers = [], running = false, runningKind = null;
-const RUN_LABEL = { df: 'Daylight Factor', sun: 'Sun hours', rad: 'Radiation' };
+const RUN_LABEL = { df: 'Daylight', sun: 'Direct sun', rad: 'Solar radiation' };
 for (const k of Object.keys(RUN_LABEL)) $('run-' + k).onclick = () => (running ? (runningKind === k && cancel()) : run(k));
 function setRunButtons() {
   for (const k of Object.keys(RUN_LABEL)) {
@@ -493,6 +499,7 @@ function gridKey(o) {
 }
 
 async function run(kind) {
+  if ($('spacingAuto').checked) updateEstimate();
   const o = getOpts();
   if (kind !== 'df' && site.lat == null) { setStatus('set a location first (step 3)'); return; }
   if (kind === 'rad' && !(site.hourly && site.hourly.length)) { setStatus('radiation needs an EPW weather file: upload it in step 3'); return; }
@@ -522,7 +529,7 @@ async function run(kind) {
   const sc = buildTraceScene();
   const nW = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4)));
   setStatus(`preparing scene (${fmtInt(sc.triMat.length)} triangles, ${nW} threads)…`);
-  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js?v=202612101010', import.meta.url), { type: 'module' }));
+  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js?v=202612101023', import.meta.url), { type: 'module' }));
   try {
     await Promise.all(workers.map((w) => call(w, { type: 'init', ...sc }, 'ready')));
     let base = result;
@@ -1007,7 +1014,7 @@ function areaStats(idx) {
 function renderStats() {
   if (!result) return;
   if (!result.df) {
-    $('summary').innerHTML = '<div class="sumhead"><div class="t">Daylight Factor not calculated yet</div><div class="m">Press “Daylight Factor” to add it; it reuses the same grid.</div></div>';
+    $('summary').innerHTML = '<div class="sumhead"><div class="t">Daylight not calculated yet</div><div class="m">Press “Daylight” to add it; it reuses the same grid.</div></div>';
     $('stats').innerHTML = '';
     renderSunStats();
     return;
@@ -1062,6 +1069,7 @@ function renderStats() {
   const tips = suggestions(st, L);
   if (tips.length) html += `<div style="margin-top:12px;font-weight:600;font-size:12.5px">To enlarge the usable area</div><ul class="tips">${tips.map((t) => `<li>${t}</li>`).join('')}</ul>`;
   $('summary').innerHTML = html;
+  renderSimple();
   $('lgCount').textContent = `${fmtInt(st.n)} points · ${fmtNum(st.area, 0)} m²`;
 
   const rows = result.levels.map((l, i) => [escapeHtml(levelName(i)), areaStats(l.idx)]);
@@ -1496,46 +1504,12 @@ function renderCmpTable(rows, cur) {
     ranked.map((r, k) => { const d = diagnose(r); return `<tr class="${r === best ? 'best' : ''}${r.name === cur ? ' cur' : ''}"><td>${k + 1}</td><td title="${escapeHtml(r.full)}">${escapeHtml(r.name)}</td><td>${fmtInt(r.area)}</td><td>${fmtNum(r.mean, 1)}%</td><td>${Math.round(r.ok * 100)}%</td><td title="${escapeHtml(d.issue)}">${escapeHtml(d.worst.level.replace('Level ', ''))}</td></tr>`; }).join('') +
     rows.filter((r) => r.error).map((r) => `<tr><td></td><td>${escapeHtml(r.name)}</td><td colspan="4" style="text-align:left;color:#b0412e">${escapeHtml(r.error)}</td></tr>`).join('') +
     '</table>' +
-    (best ? `<p class="hint">Ranked by the share of floor area reaching ${escapeHtml(T)}, then mean DF. <b>Best daylight: ${escapeHtml(best.name)}</b>${bigArea && bigArea !== best ? `; most floor area: ${escapeHtml(bigArea.name)} (${fmtInt(bigArea.area)} m²)` : ''}. Hover a weakest floor for the diagnosis; the CSV has the full findings.</p>` : '') +
-    (cmpLast ? '<div class="runs" style="grid-template-columns:1fr 1fr;margin-top:6px"><button id="cmpCsv">Download CSV</button><button id="cmpZip">Download all (.zip)</button></div>' : '');
+    (best ? `<p class="hint">Ranked by the share of floor area reaching ${escapeHtml(T)}, then mean DF. <b>Best daylight: ${escapeHtml(best.name)}</b>${bigArea && bigArea !== best ? `; most floor area: ${escapeHtml(bigArea.name)} (${fmtInt(bigArea.area)} m²)` : ''}. Hover a weakest floor for the diagnosis; the Excel file has the full findings.</p>` : '') +
+    (cmpLast ? '<div class="runs" style="grid-template-columns:1fr 1fr;margin-top:6px"><button id="cmpCsv">Download Excel</button><button id="cmpZip">Excel + images (.zip)</button></div>' : '');
   if (cmpLast) {
-    $('cmpCsv').onclick = () => download(baseName() + '_options_daylight.csv', new Blob(['﻿' + cmpLast.csv], { type: 'text/csv' }));
+    $('cmpCsv').onclick = () => download(baseName() + '_options_daylight.xlsx', new Blob([cmpLast.xl], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     $('cmpZip').onclick = () => download(baseName() + '_options_daylight.zip', new Blob([cmpLast.zip], { type: 'application/zip' }));
   }
-}
-
-/** Readable CSV: 1) ranking, 2) diagnosis per option, 3) level-by-level figures. */
-function cmpCSV(rows) {
-  const lines = activeLines(), q = (x) => '"' + String(x).replace(/"/g, '""') + '"', row = (a) => a.map((x) => (typeof x === 'number' ? x : q(x))).join(',');
-  const ranked = rankRows(rows), T = ranked[0] ? ranked[0].target : 'DF 2%';
-  const out = [];
-  out.push(row([`DAYLIGHT COMPARISON OF MASSING OPTIONS · ${baseName()}`]));
-  out.push(row([`${site.label} · ${USES[useKey].name} · CIE overcast sky · grid ${result ? result.spacing : ''} m · target used for the ranking: ${T} (share of floor area)`]));
-  out.push('');
-  out.push(row(['1. RANKING (best first)']));
-  out.push(row(['Rank', 'Option', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', `Floor area reaching ${T} (%)`, `Floor area below ${T} (m²)`, 'Floors rated good', 'Weakest floor', 'Mean DF of weakest floor (%)']));
-  ranked.forEach((r, k) => {
-    const d = diagnose(r);
-    out.push(row([k + 1, r.name, Math.round(r.area), +r.mean.toFixed(1), +r.med.toFixed(1), +(r.ok * 100).toFixed(1), Math.round(r.below), `${r.good} of ${r.nFloors}`, d.worst.level, +d.worst.mean.toFixed(1)]));
-  });
-  for (const r of rows.filter((x) => x.error)) out.push(row(['–', r.name, 'not calculated: ' + r.error]));
-  if (ranked.length) {
-    const best = ranked[0], big = ranked.reduce((a, b) => (b.area > a.area ? b : a));
-    out.push(row([`Best daylight: ${best.name} (${(best.ok * 100).toFixed(0)}% of the floor area reaches ${T}, mean DF ${fmtNum(best.mean, 1)}%).` +
-      (big !== best ? ` Most floor area: ${big.name} (${fmtInt(big.area)} m², ${(big.ok * 100).toFixed(0)}% reaching ${T}).` : '')]));
-  }
-  out.push('');
-  out.push(row(['2. DIAGNOSIS PER OPTION']));
-  out.push(row(['Option', 'Main problem', 'How to improve']));
-  for (const r of ranked) { const d = diagnose(r); out.push(row([r.name, d.issue, d.advice])); }
-  out.push('');
-  out.push(row(['3. LEVEL BY LEVEL']));
-  out.push(row(['Option', 'Level', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', 'Rating', ...lines.map((l) => `Area with ${thrText(l)} or more (%)`), `Area below ${T} (m²)`]));
-  for (const r of ranked) {
-    for (const f of r.floors) out.push(row([r.name, f.level, Math.round(f.area), +f.mean.toFixed(2), +f.med.toFixed(2), f.rating, ...f.fr.map((x) => +(x * 100).toFixed(1)), Math.round(f.below)]));
-    out.push(row([r.name, 'WHOLE BUILDING', Math.round(r.area), +r.mean.toFixed(2), +r.med.toFixed(2), `${r.good} of ${r.nFloors} floors good`, ...r.fr.map((x) => +(x * 100).toFixed(1)), Math.round(r.below)]));
-  }
-  return out.join('\n');
 }
 
 $('cmpRun').onclick = async () => {
@@ -1579,9 +1553,9 @@ $('cmpRun').onclick = async () => {
       }
       renderCmpTable(rows, shortName(L.name));
     }
-    const csv = cmpCSV(rows);
-    files[baseName() + '_options_daylight.csv'] = strToU8('\ufeff' + csv);
-    cmpLast = { csv, zip: zipSync(files, { level: 0 }) };
+    const xl = excelForComparison(rows);
+    files[baseName() + '_options_daylight.xlsx'] = xl;
+    cmpLast = { xl, zip: zipSync(files, { level: 0 }) };
     renderCmpTable(rows);
     const n = rows.filter((r) => !r.error).length;
     $('cmpEta').textContent = `${cmpStop ? 'Stopped' : 'Done'}: ${n} option${n === 1 ? '' : 's'} in ${fmtDur((performance.now() - t0) / 1000)}${images ? `, ${Object.keys(files).length - 1} images` : ''}. The last option stays switched on in the Layers table.`;
@@ -1589,3 +1563,114 @@ $('cmpRun').onclick = async () => {
     cmpRunning = false; btn.textContent = 'Run comparison'; btn.classList.remove('busy');
   }
 };
+
+
+// ------------------------------------------------------------------ simple results (for everyone)
+function renderSimple() {
+  const box = $('simple'); if (!box) return;
+  if (!result || !result.df) { box.innerHTML = ''; return; }
+  const r = summariseOption({ name: baseName() }), d = diagnose(r), U = USES[useKey];
+  const T = r.target, okPct = Math.round(r.ok * 100);
+  const goodTxt = r.nFloors > 1 ? `${r.good} of ${r.nFloors} floors have good daylight` : (r.good ? 'Good daylight on this floor' : 'Not enough daylight on this floor');
+  const what = U.bands ? 'the level recommended for living spaces' : 'the level recommended for this use';
+  const floors = r.floors.map((f, i) => {
+    const cls = f.ok >= 0.9 ? 'ok' : f.ok >= 0.6 ? 'mid' : 'ko';
+    return `<li class="${cls}" data-i="${i}" title="Mean DF ${fmtNum(f.mean, 1)}% · ${escapeHtml(f.rating)}"><span class="dot"></span><span>${escapeHtml(f.level)}</span><span class="v">${Math.round(f.ok * 100)}% ≥ ${escapeHtml(T)}</span></li>`;
+  }).reverse();
+  box.innerHTML = `<div class="simplecard">
+      <div class="big">${goodTxt}</div>
+      <div class="lead"><b>${okPct}%</b> of the floor area (${fmtInt(r.area - r.below)} of ${fmtInt(r.area)} m²) gets at least ${escapeHtml(T)}, ${what} (EN 17037${U.bands ? ' / UK National Annex' : ''}).</div>
+      <div class="tip">${shortTip(r, d)}</div>
+      <ul class="fl-list">${floors.join('')}</ul>
+      <p class="hint" style="margin:8px 0 0"><span style="color:#2e9b72">●</span> 90% or more of the floor &nbsp;<span style="color:#e0a32b">●</span> 60–90% &nbsp;<span style="color:#c2412d">●</span> under 60% · click a floor to see it</p>
+    </div>`;
+  box.querySelectorAll('.fl-list li').forEach((li) => { li.onclick = () => {
+    const sel = $('level'), opt = [...sel.options].find((o) => o.value === li.dataset.i);
+    if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change')); }
+  }; });
+}
+
+/** One or two short sentences for the results card (the Excel file has the full diagnosis). */
+function shortTip(r, d) {
+  const weak = r.floors.filter((f) => f.ok < 0.9).sort((a, b) => a.ok - b.ok);
+  if (!weak.length) return `Every floor is well lit. The weakest is ${escapeHtml(d.worst.level)} (mean DF ${fmtNum(d.worst.mean, 1)}%), so there is room for deeper floors or less glazing.`;
+  const names = weak.slice(0, 3).map((f, i) => escapeHtml(i ? f.level.replace('Level ', '') : f.level));
+  const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+  const lo = Math.round(weak[0].ok * 100), hi = Math.round(weak[Math.min(2, weak.length - 1)].ok * 100);
+  const more = weak.length > 3 ? ` (+${weak.length - 3} more)` : '';
+  return `<b>Darkest: ${list}</b>${more}, where only ${lo === hi ? lo : `${lo}–${hi}`}% of the floor reaches ${escapeHtml(r.target)}. ${escapeHtml(d.advice.split('. ')[0].replace(/\.$/, ''))}.`;
+}
+
+// ------------------------------------------------------------------ Excel export
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+function excelForRun() {
+  const sheets = [], lines = activeLines(), U = USES[useKey];
+  if (result.df) {
+    const r = summariseOption({ name: baseName() }), d = diagnose(r);
+    sheets.push({ name: 'Summary', freeze: false, widths: [34, 90], rows: [
+      ['Daylight summary', baseName()],
+      ['Location', site.label], ['Building use', U.name], ['Sky', `CIE overcast · median diffuse illuminance ${fmtInt(result.eext)} lx (EN 17037)`],
+      ['Target used', `${r.target} on the floor area`], ['Grid spacing (m)', result.spacing], [],
+      { bold: true, cells: ['Result'] },
+      ['Floors with good daylight', `${r.good} of ${r.nFloors}`],
+      [`Floor area reaching ${r.target}`, `${Math.round(r.ok * 100)}% (${fmtInt(r.area - r.below)} of ${fmtInt(r.area)} m²)`],
+      ['Mean Daylight Factor', `${fmtNum(r.mean, 2)}%`], ['Median Daylight Factor', `${fmtNum(r.med, 2)}%`],
+      ['Weakest floor', `${d.worst.level} (mean DF ${fmtNum(d.worst.mean, 1)}%)`], [],
+      { bold: true, cells: ['Main problem'] }, [d.issue], [],
+      { bold: true, cells: ['How to improve'] }, [d.advice], [],
+      ['Indicative results (Monte Carlo, CIE overcast sky); verify with validated software for formal submissions.'],
+    ] });
+    sheets.push({ name: 'Per floor', widths: [16, 14, 12, 13, 22, ...lines.map(() => 16), 18], rows: [
+      ['Level', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', 'Rating', ...lines.map((l) => `Area ≥ ${thrText(l)} (%)`), `Area below ${r.target} (m²)`],
+      ...r.floors.map((f) => [f.level, Math.round(f.area), +f.mean.toFixed(2), +f.med.toFixed(2), f.rating, ...f.fr.map((x) => +(x * 100).toFixed(1)), Math.round(f.below)]),
+      { bold: true, cells: ['Whole building', Math.round(r.area), +r.mean.toFixed(2), +r.med.toFixed(2), `${r.good} of ${r.nFloors} floors good`, ...r.fr.map((x) => +(x * 100).toFixed(1)), Math.round(r.below)] },
+    ] });
+  }
+  if (result.sun || result.rad) {
+    const rows = [['Level', 'Floor area (m²)', ...(result.sun ? ['Sun 21 Mar (h, mean)', 'Sun 21 Jun (h, mean)', 'Sun 21 Dec (h, mean)', 'Sun year (h, mean)'] : []), ...(result.rad ? ['Radiation year (kWh/m², mean)', 'Summer', 'Winter'] : [])]];
+    result.levels.forEach((lv, i) => rows.push([levelName(i), Math.round(lv.idx.length * result.spacing ** 2),
+      ...(result.sun ? ['mar', 'jun', 'dec', 'year'].map((k) => +meanOf(result.sun[k], lv.idx).toFixed(k === 'year' ? 0 : 2)) : []),
+      ...(result.rad ? ['year', 'summer', 'winter'].map((k) => Math.round(meanOf(result.rad[k], lv.idx))) : [])]));
+    sheets.push({ name: 'Sun & radiation', widths: [16, 14, 18, 18, 18, 18, 26, 12, 12], rows });
+  }
+  const S = result.sensors, lvOf = new Int32Array(S.count), bands = useBands();
+  result.levels.forEach((l, i) => l.idx.forEach((k) => (lvOf[k] = i)));
+  const pts = [['x (m)', 'y (m)', 'z work plane (m)', 'Level', ...(result.df ? ['DF (%)', 'lux', 'Zone'] : []),
+    ...(result.sun ? ['Sun 21 Mar (h)', 'Sun 21 Jun (h)', 'Sun 21 Dec (h)', 'Sun year (h)'] : []), ...(result.rad ? ['Rad. year (kWh/m²)', 'Rad. summer', 'Rad. winter'] : [])]];
+  for (let i = 0; i < S.count; i++) pts.push([+S.x[i].toFixed(2), +S.y[i].toFixed(2), +S.z[i].toFixed(2), levelName(lvOf[i]),
+    ...(result.df ? [+result.df[i].toFixed(2), Math.round(result.df[i] / 100 * result.eext), bands[bandOf(result.df[i], bands)].short] : []),
+    ...(result.sun ? [+result.sun.mar[i].toFixed(2), +result.sun.jun[i].toFixed(2), +result.sun.dec[i].toFixed(2), Math.round(result.sun.year[i])] : []),
+    ...(result.rad ? [+result.rad.year[i].toFixed(1), +result.rad.summer[i].toFixed(1), +result.rad.winter[i].toFixed(1)] : [])]);
+  sheets.push({ name: 'All points', widths: [10, 10, 14, 16, 10, 10, 20, 14, 14, 14, 14, 16, 12, 12], rows: pts });
+  return makeXlsx(sheets);
+}
+$('xlsx').onclick = () => {
+  if (!result) return;
+  try { download(baseName() + '_daylight.xlsx', new Blob([excelForRun()], { type: XLSX_TYPE })); }
+  catch (err) { console.error(err); setStatus('Excel export error: ' + (err.message || err)); }
+};
+
+/** Comparison workbook: ranking, diagnosis, per floor. */
+function excelForComparison(rows) {
+  const lines = activeLines(), ranked = rankRows(rows), T = ranked[0] ? ranked[0].target : 'DF 2%';
+  const best = ranked[0], big = ranked.length ? ranked.reduce((a, b) => (b.area > a.area ? b : a)) : null;
+  const rk = [['Rank', 'Option', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', `Area reaching ${T} (%)`, `Area below ${T} (m²)`, 'Floors rated good', 'Weakest floor', 'Mean DF weakest floor (%)']];
+  ranked.forEach((r, k) => { const d = diagnose(r); rk.push([k + 1, r.name, Math.round(r.area), +r.mean.toFixed(1), +r.med.toFixed(1), +(r.ok * 100).toFixed(1), Math.round(r.below), `${r.good} of ${r.nFloors}`, d.worst.level, +d.worst.mean.toFixed(1)]); });
+  rows.filter((x) => x.error).forEach((r) => rk.push(['–', r.name, 'not calculated: ' + r.error]));
+  rk.push([]);
+  if (best) rk.push({ bold: true, cells: [`Best daylight: ${best.name}`, `${(best.ok * 100).toFixed(0)}% of the floor area reaches ${T}, mean DF ${fmtNum(best.mean, 1)}%`] });
+  if (big && big !== best) rk.push([`Most floor area: ${big.name}`, `${fmtInt(big.area)} m², ${(big.ok * 100).toFixed(0)}% reaching ${T}`]);
+  rk.push([`${site.label} · ${USES[useKey].name} · CIE overcast sky · ranked by the share of floor area reaching ${T}, then mean DF`]);
+  const dg = [['Option', 'Main problem', 'How to improve']];
+  ranked.forEach((r) => { const d = diagnose(r); dg.push([r.name, d.issue, d.advice]); });
+  const pf = [['Option', 'Level', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', 'Rating', ...lines.map((l) => `Area ≥ ${thrText(l)} (%)`), `Area below ${T} (m²)`]];
+  for (const r of ranked) {
+    for (const f of r.floors) pf.push([r.name, f.level, Math.round(f.area), +f.mean.toFixed(2), +f.med.toFixed(2), f.rating, ...f.fr.map((x) => +(x * 100).toFixed(1)), Math.round(f.below)]);
+    pf.push({ bold: true, cells: [r.name, 'Whole building', Math.round(r.area), +r.mean.toFixed(2), +r.med.toFixed(2), `${r.good} of ${r.nFloors} floors good`, ...r.fr.map((x) => +(x * 100).toFixed(1)), Math.round(r.below)] });
+  }
+  return makeXlsx([
+    { name: 'Ranking', widths: [7, 24, 14, 11, 12, 18, 18, 15, 15, 20], rows: rk },
+    { name: 'Diagnosis', widths: [24, 80, 80], rows: dg },
+    { name: 'Per floor', widths: [24, 16, 14, 11, 12, 22, ...lines.map(() => 16), 16], rows: pf },
+  ]);
+}

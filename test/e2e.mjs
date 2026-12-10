@@ -6,6 +6,7 @@ await p.route('https://fonts.**', r => r.fulfill({ body: '', contentType:'text/c
 p.on('console', m => { if (m.type()!=='log' && m.type()!=='debug') console.log('[console]', m.type(), m.text()); });
 p.on('pageerror', e => console.log('[pageerror]', e.message));
 await p.goto('http://localhost:8123/index.html');
+await p.evaluate(() => { for (const d of document.querySelectorAll('details.panel')) d.open = true; }); // open Advanced / Exploded / Compare
 await p.click('#demo');
 await p.waitForTimeout(500);
 await p.setInputFiles('#epwFile', 'test/sample.epw'); await p.waitForTimeout(300);

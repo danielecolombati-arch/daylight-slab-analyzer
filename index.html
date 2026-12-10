@@ -169,6 +169,30 @@ footer{padding:12px 20px;font-size:11.5px;color:var(--muted);margin-top:auto}
   table.cmp th:first-child, table.cmp td:first-child { text-align: left; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   table.cmp tr.best td { background: #eef6ef; font-weight: 600; }
   table.cmp tr.cur td:first-child::before { content: "▸ "; }
+  details.panel { border-top: 1px solid var(--line, #e6e2da); padding: 0 20px; }
+  details.panel > summary { list-style: none; cursor: pointer; padding: 14px 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #55585d; display: flex; align-items: center; gap: 8px; }
+  details.panel > summary::-webkit-details-marker { display: none; }
+  details.panel > summary::after { content: "▸"; margin-left: auto; transition: transform .15s; }
+  details.panel[open] > summary::after { transform: rotate(90deg); }
+  details.panel > summary i { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 400; color: #8a8d92; font-size: 11.5px; }
+  details.panel > summary .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #1d1f22; color: #fff; font-size: 11px; letter-spacing: 0; }
+  details.panel.disabled { opacity: .45; pointer-events: none; }
+  details.panel .panel-body { padding-bottom: 16px; }
+  .sub-block { margin-top: 12px; }
+  .sub-block.disabled { opacity: .45; pointer-events: none; }
+  body:not(.adv) .adv-col { display: none; }
+  details.more { margin-top: 10px; font-size: 12px; }
+  details.more > summary { cursor: pointer; color: #55585d; }
+  .simplecard { display: block;  border: 1px solid #e6e2da; border-radius: 10px; padding: 14px; background: #fff; }
+  .simplecard .big { font-size: 22px; font-weight: 600; color: #1d1f22; line-height: 1.2; }
+  .simplecard .lead { font-size: 13px; color: #3a3c40; margin-top: 6px; line-height: 1.45; }
+  .simplecard .tip { font-size: 12.5px; color: #55585d; margin-top: 8px; line-height: 1.45; padding-left: 10px; border-left: 3px solid #e0892b; }
+  .fl-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; }
+  .fl-list li { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  .fl-list li:hover { background: #f3f0ea; }
+  .fl-list li .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .fl-list li .v { color: #55585d; font-variant-numeric: tabular-nums; }
+  .fl-list .ok .dot { background: #2e9b72; } .fl-list .mid .dot { background: #e0a32b; } .fl-list .ko .dot { background: #c2412d; }
 </style>
 </head>
 <body>
@@ -186,105 +210,113 @@ footer{padding:12px 20px;font-size:11.5px;color:var(--muted);margin-top:auto}
       <span>or click to browse</span>
       <input type="file" id="file" accept=".3dm" hidden>
     </div>
-    <div class="row" style="justify-content:space-between">
-      <button class="link" id="demo">Try a sample model</button>
-      <label class="f" style="flex-direction:row;align-items:center;gap:6px">Units
-        <select id="units" style="width:auto">
-          <option value="auto">auto</option><option value="0.001">mm</option><option value="0.01">cm</option>
-          <option value="1">m</option><option value="0.0254">in</option><option value="0.3048">ft</option>
-        </select>
-      </label>
-    </div>
+    <button class="link" id="demo">Try a sample model</button>
     <div id="modelInfo" class="hint"></div>
-  </section>
-
-  <section id="s-layers" class="disabled">
-    <h2><span class="n">2</span>Layers</h2>
-    <table class="layers">
-      <thead><tr><th class="nt" title="Layer on/off: matches the Rhino file when it is loaded">On</th><th>Layer</th><th>Role</th><th class="nt" title="Light reflectance of the surface (0–1). Empty = auto by orientation">Reflect. ρ</th><th class="nt" title="Visible light transmittance of glazing (0–1)">Transm. τ</th></tr></thead>
-      <tbody id="layerRows"></tbody>
-    </table>
-    <p class="hint"><b>On</b> starts as in your Rhino file: layers switched off there (and their sub-layers) stay off here, and hidden objects are left out. Off layers are not shown and not calculated. <b>Slab</b> = surfaces where daylight is measured. <b>Reflectance</b> applies to opaque layers; empty = auto by orientation (floors 0.2, walls 0.5, ceilings 0.7). <b>Transmittance</b> applies to glass only. <b>Core</b> = stairs, lifts and shafts: they block light like opaque layers, but the floor area inside them is left out of the results (closed volumes, shaft walls or a flat patch drawn on the slab all work).</p>
+    <div id="s-layers" class="disabled sub-block">
+      <h3 class="sub">Layers</h3>
+      <table class="layers">
+        <thead><tr><th class="nt" title="Layer on/off: matches the Rhino file when it is loaded">On</th><th>Layer</th><th>Role</th><th class="nt adv-col" title="Light reflectance of the surface (0–1). Empty = auto by orientation">ρ</th><th class="nt adv-col" title="Glass: light transmittance. Massing: façade openness (1 = open)">τ</th></tr></thead>
+        <tbody id="layerRows"></tbody>
+      </table>
+      <p class="hint">Layers start on/off as in Rhino. Roles are guessed from layer names: change one if it looks wrong. <b>Massing</b> = one closed solid per storey; <b>Core</b> = stairs and lifts, left out of the results.</p>
+    </div>
   </section>
 
   <section id="s-site" class="disabled">
-    <h2><span class="n">3</span>Location &amp; building use</h2>
-    <label class="f"><span>Location</span>
-      <select id="loc"></select>
-    </label>
-    <div class="drop small" id="epwDrop" style="margin-top:8px">
-      <b>Upload an .epw weather file</b>
-      <span>any location worldwide · <a href="https://climate.onebuilding.org/" target="_blank" rel="noopener">free download here</a></span>
-      <input type="file" id="epwFile" accept=".epw" hidden>
-    </div>
-    <div class="grid2" style="margin-top:8px">
-      <label class="f" title="Median external diffuse horizontal illuminance during daylight hours (EN 17037)"><span>Median diffuse E <i>lux</i></span><input type="number" id="eext" value="19200" min="1000" step="100"></label>
-      <div id="locInfo" class="hint" style="margin:0;align-self:end"></div>
-    </div>
-    <div class="grid2" style="margin-top:8px">
-      <label class="f" title="Angle of True North, counter-clockwise from the model +Y axis (same convention as Ladybug)"><span>True North <i>° ccw from +Y</i></span><input type="number" id="north" value="0" step="1"></label>
-      <label class="f" title="EN 17037 sunlight exposure: sun below this altitude is not counted on 21 March (the standard gives location-specific values)"><span>Min. sun altitude <i>° (21 Mar)</i></span><input type="number" id="minAlt" value="0" min="0" max="40" step="1"></label>
-    </div>
-    <label class="f" style="margin-top:12px"><span>Building use</span>
-      <select id="use">
-        <option value="res">Residential</option>
-        <option value="off">Office</option>
-        <option value="ind">Industrial</option>
-      </select>
-    </label>
-    <table style="margin-top:8px" id="thrTable"><thead><tr><th></th><th>Line</th><th style="text-align:right">threshold</th></tr></thead><tbody id="thrRows"></tbody></table>
-    <p class="hint" id="useNote"></p>
-  </section>
-
-  <section id="s-params" class="disabled">
-    <h2><span class="n">4</span>Settings</h2>
+    <h2><span class="n">2</span>Building use &amp; location</h2>
     <div class="grid2">
-      <label class="f"><span>Grid spacing <i>m</i></span><input type="number" id="spacing" value="0.5" min="0.1" step="0.1"></label>
-      <label class="f"><span>Work plane height <i>m</i></span><input type="number" id="height" value="0.85" min="0" step="0.05"></label>
-      <label class="f"><span>Ground reflectance</span><input type="number" id="ground" value="0.2" min="0" max="1" step="0.05"></label>
-      <label class="f"><span>Quality</span>
-        <select id="quality">
-          <option value="64,4">Draft · 64 rays</option>
-          <option value="256,6" selected>Medium · 256 rays</option>
-          <option value="1024,8">High · 1024 rays</option>
+      <label class="f"><span>Building use</span>
+        <select id="use">
+          <option value="res">Residential</option>
+          <option value="off">Office</option>
+          <option value="ind">Industrial</option>
         </select>
       </label>
+      <label class="f"><span>Location</span>
+        <select id="loc"></select>
+      </label>
     </div>
-    <label class="chk"><input type="checkbox" id="indoorOnly" checked> Indoor points only (something overhead)</label>
-    <label class="chk"><input type="checkbox" id="solidFilter" checked> Skip points inside walls and solids</label>
-    <div id="estimate" class="hint"></div>
+    <div id="locInfo" class="hint" style="margin:6px 0 0"></div>
+    <div class="drop small" id="epwDrop" style="margin-top:8px">
+      <b>Other location? Drop an .epw weather file</b>
+      <span>any city worldwide · <a href="https://climate.onebuilding.org/" target="_blank" rel="noopener">free download here</a></span>
+      <input type="file" id="epwFile" accept=".epw" hidden>
+    </div>
   </section>
 
   <section id="s-run" class="disabled">
+    <h2><span class="n">3</span>Run</h2>
     <div class="runs">
-      <button class="primary" id="run-df">Daylight Factor</button>
-      <button class="primary" id="run-sun">Sun hours</button>
-      <button class="primary" id="run-rad">Radiation</button>
+      <button class="primary" id="run-df" title="How much daylight reaches each floor under an overcast sky (EN 17037)">Daylight</button>
+      <button class="primary" id="run-sun" title="Hours of direct sun on each floor (21 Mar / Jun / Dec and the whole year)">Direct sun</button>
+      <button class="primary" id="run-rad" title="Solar energy reaching each floor over the year, summer and winter (needs a weather file)">Solar radiation</button>
     </div>
-    <p class="hint" style="margin:6px 0 0">Each analysis runs on its own and reuses the same grid. Sun hours and radiation use the location, True North and (for radiation) the EPW file.</p>
     <div class="progress"><div id="bar"></div></div>
     <div class="status" id="status">ready</div>
   </section>
 
   <section id="s-results" class="disabled">
-    <h2><span class="n">5</span>Results</h2>
-    <div id="summary"></div>
-    <div style="margin-top:12px;overflow-x:auto"><table class="stats" id="stats"></table></div>
+    <h2><span class="n">4</span>Results</h2>
+    <div id="simple"></div>
+    <details class="more" id="moreStats"><summary>More detail (bands, room targets, per-floor table)</summary>
+      <div id="summary" style="margin-top:8px"></div>
+      <div style="margin-top:12px;overflow-x:auto"><table class="stats" id="stats"></table></div>
+    </details>
     <div id="sunBox" hidden>
       <h3 class="sub">Direct sun &amp; solar radiation</h3>
       <div id="sunSummary"></div>
-      <div style="margin-top:10px;overflow-x:auto"><table class="stats" id="stats2"></table></div>
+      <details class="more"><summary>Detailed figures per floor</summary>
+        <div style="margin-top:8px;overflow-x:auto"><table class="stats" id="stats2"></table></div>
+      </details>
     </div>
     <div class="row">
-      <button id="csv">Download CSV</button>
-      <button id="csvCopy">Copy CSV</button>
+      <button class="primary" id="xlsx">Download Excel</button>
       <button id="png">Screenshot</button>
     </div>
+    <div class="row" style="display:none"><button id="csv">CSV</button><button id="csvCopy">Copy CSV</button></div>
   </section>
 
-  <section id="s-export" class="disabled">
-    <h2><span class="n">6</span>Exploded axonometric</h2>
-    <p class="hint" style="margin-top:0">All floors stacked in an exploded axo, with level labels and legend, as a high-resolution PNG. Rotate the 3D view to choose the angle, or use a saved view (camera button in the toolbar) to keep the same angle for every option.</p>
+  <details class="panel" id="s-adv">
+    <summary><span class="n">⚙</span>Advanced settings <i>standard values, no need to change</i></summary>
+    <div class="panel-body">
+      <h3 class="sub">Daylight targets</h3>
+      <table id="thrTable"><thead><tr><th></th><th>Line</th><th style="text-align:right">threshold</th></tr></thead><tbody id="thrRows"></tbody></table>
+      <p class="hint" id="useNote"></p>
+      <div class="grid2">
+        <label class="f" title="Median external diffuse horizontal illuminance during daylight hours (EN 17037), from the location"><span>Median diffuse E <i>lux</i></span><input type="number" id="eext" value="19200" min="1000" step="100"></label>
+        <label class="f" title="Angle of True North, counter-clockwise from the model +Y axis (same as the compass in the view)"><span>True North <i>° ccw from +Y</i></span><input type="number" id="north" value="0" step="1"></label>
+        <label class="f" title="EN 17037 sunlight exposure: sun below this altitude is not counted on 21 March"><span>Min. sun altitude <i>°</i></span><input type="number" id="minAlt" value="0" min="0" max="40" step="1"></label>
+        <label class="f"><span>Model units</span>
+          <select id="units">
+            <option value="auto">auto</option><option value="0.001">mm</option><option value="0.01">cm</option>
+            <option value="1">m</option><option value="0.0254">in</option><option value="0.3048">ft</option>
+          </select>
+        </label>
+      </div>
+      <h3 class="sub">Calculation</h3>
+      <div class="grid2" id="s-params">
+        <label class="f"><span>Grid spacing <i>m</i></span><input type="number" id="spacing" value="0.5" min="0.1" step="0.1" disabled></label>
+        <label class="f"><span>Work plane height <i>m</i></span><input type="number" id="height" value="0.85" min="0" step="0.05"></label>
+        <label class="f"><span>Ground reflectance</span><input type="number" id="ground" value="0.2" min="0" max="1" step="0.05"></label>
+        <label class="f"><span>Quality</span>
+          <select id="quality">
+            <option value="64,4">Draft · 64 rays</option>
+            <option value="256,6" selected>Medium · 256 rays</option>
+            <option value="1024,8">High · 1024 rays</option>
+          </select>
+        </label>
+      </div>
+      <label class="chk"><input type="checkbox" id="spacingAuto" checked> Automatic grid spacing (from the floor area)</label>
+      <label class="chk"><input type="checkbox" id="indoorOnly" checked> Indoor points only (something overhead)</label>
+      <label class="chk"><input type="checkbox" id="solidFilter" checked> Skip points inside walls and solids</label>
+      <div id="estimate" class="hint"></div>
+    </div>
+  </details>
+
+  <details class="panel disabled" id="s-export">
+    <summary><span class="n">5</span>Exploded image <i>all floors in one axonometric</i></summary>
+    <div class="panel-body">
+    <p class="hint" style="margin-top:0">A high-resolution PNG with every floor, its daylight map, level labels and legend. The angle is the 3D view’s, or the saved view (toolbar).</p>
     <div id="lvNames"></div>
     <div class="grid2" style="margin-top:8px">
       <label class="f"><span>Floor separation <i>× storey</i></span><input type="number" id="exGap" value="1.2" min="0" max="30" step="0.1" disabled></label>
@@ -299,20 +331,23 @@ footer{padding:12px 20px;font-size:11.5px;color:var(--muted);margin-top:auto}
     <label class="chk"><input type="checkbox" id="exStats" checked> Area percentages next to each level</label>
     <label class="chk"><input type="checkbox" id="exSaved"> Use the saved view angle <span class="hint" id="exSavedInfo">(no view saved yet)</span></label>
     <button class="primary" id="exRun" style="margin-top:10px">Create exploded view</button>
-  </section>
+    </div>
+  </details>
 
-  <section id="s-compare" class="disabled">
-    <h2><span class="n">7</span>Compare massing options</h2>
-    <p class="hint" style="margin-top:0">Runs the Daylight Factor for each Massing layer in turn, one at a time with the others switched off, using the settings above. Other layers (site, context, cores) stay as they are.</p>
+  <details class="panel disabled" id="s-compare">
+    <summary><span class="n">6</span>Compare massing options <i>run every option, rank them</i></summary>
+    <div class="panel-body">
+    <p class="hint" style="margin-top:0">Calculates each Massing layer in turn (the others switched off) and ranks them. Site and context stay as they are.</p>
     <div id="cmpList" class="cmplist"></div>
-    <label class="chk"><input type="checkbox" id="cmpImages" checked> Also make an exploded image of each option (exploded settings from section 6)</label>
+    <label class="chk"><input type="checkbox" id="cmpImages" checked> Also make an exploded image of each option (settings from section 5)</label>
     <label class="f" style="margin-top:4px"><span>Map in the images</span>
       <select id="cmpMode"><option value="df" selected>Daylight Factor (black → white, %)</option><option value="zone">Zones (coloured DF bands)</option><option value="lux">Illuminance (lux)</option></select>
     </label>
     <button class="primary" id="cmpRun" style="margin-top:8px;width:100%">Run comparison</button>
     <p class="hint" id="cmpEta" style="margin:6px 0 0"></p>
     <div id="cmpOut"></div>
-  </section>
+    </div>
+  </details>
 
   <footer>
     Monte Carlo calculation with inter-reflections under the CIE overcast sky. Results are indicative: verify them with validated software for formal submissions.
@@ -360,7 +395,7 @@ footer{padding:12px 20px;font-size:11.5px;color:var(--muted);margin-top:auto}
     <div class="mimg"><img id="mImg" alt="Exploded axonometric daylight view"></div>
   </div>
 </div>
-<script type="module" src="src/app.js?v=202612101010"></script>
+<script type="module" src="src/app.js?v=202612101023"></script>
 <script>
 // If the app's code could not start (blocked or failed download), say so instead of leaving a dead page.
 setTimeout(function () {

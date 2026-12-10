@@ -20,11 +20,13 @@ A browser app that computes the **Daylight Factor (DF)** and natural illuminance
    Each layer also has an **On** switch that starts as in your Rhino file: layers switched off there (including sub-layers of a switched-off parent) stay off, and objects hidden in Rhino are left out. Off layers are neither shown nor calculated; tick them to include them.
 
    Roles and typical reflectances are suggested from layer names (`SLABS`, `Glass`, `Core`, `Stairs`, `Lift`, `Grass`, `Context`…).
-3. **Location & building use** (see below).
-4. **Settings**: grid spacing, work plane height, ground reflectance, quality.
-5. **Run**: three separate buttons, **Daylight Factor**, **Sun hours** and **Radiation**. Each runs on its own and reuses the same grid; changing the grid or layers starts a fresh set of results. The calculation uses every CPU core.
-6. **Results**: daylight map per level (3D or plan), threshold lines, usable area per use, a **rating per floor** (residential: band of the floor's median DF — ✓ generally acceptable or good, ~ moderate, ✗ poor or very dark; office/industrial: ✓ when half the floor reaches the first line), CSV export.
-7. **Exploded axonometric**: all floors stacked in a high-resolution PNG, with level names, area percentages, legend and north arrow.
+   The reflectance (ρ) and transmittance (τ) columns appear when **Advanced settings** is open.
+3. **Building use & location**: Residential / Office / Industrial; Tirana is the default location, or drop an `.epw` file for any other city.
+4. **Run**: **Daylight**, **Direct sun** and **Solar radiation**, each on its own (they reuse the same grid). The calculation uses every CPU core.
+5. **Results**, written for everyone: how many floors have good daylight, the share of floor area reaching the target (DF 2% for residential, the first lux line for office/industrial), the darkest floors with a one-line suggestion, and a green / amber / red list of floors (click one to see it). **More detail** opens the bands, room targets and per-floor table; **Download Excel** gives a workbook with *Summary*, *Per floor*, *Sun & radiation* and *All points* tabs.
+6. **Exploded image** and **Compare massing options**: collapsible sections, see below.
+
+**Advanced settings** (collapsed) holds the values that come from the standards and normally need no change: DF lines (0.5 / 1 / 2 / 3%, or 300 / 500 / 750 lx), median diffuse illuminance from the location, True North, minimum sun altitude, model units, work plane height (0.85 m; 0.75 m for offices), ground reflectance 0.2, quality (Medium), the two point filters, and the grid spacing, which is automatic: 0.5 m, coarser only for very large floor areas (about 150,000 points at most).
 
 ### Preparing the Rhino file
 
@@ -125,7 +127,7 @@ MIT
 
 ## Comparing massing options
 
-Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by the share of floor area reaching the target (DF 2% for residential), then mean DF. **Download CSV** opens with the ranking and a plain-language diagnosis per option (weakest floors, area below target, how to improve), followed by the level-by-level figures; and **Download all (.zip)** adds an exploded image of each option when that box is ticked.
+Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The table ranks the options by the share of floor area reaching the target (DF 2% for residential), then mean DF. **Download Excel** gives a workbook with *Ranking*, *Diagnosis* (weakest floors, area below target, how to improve) and *Per floor* tabs; and **Excel + images (.zip)** adds an exploded image of each option when that box is ticked (DF map by default).
 
 ## Saved view
 
