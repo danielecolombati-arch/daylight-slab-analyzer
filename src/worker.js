@@ -1,4 +1,4 @@
-import { buildScene, daylightFactor, classifySensors, makeRng, sunAccumulate } from './engine.js?v=202612141129';
+import { buildScene, daylightFactor, classifySensors, makeRng, sunAccumulate } from './engine.js?v=202612141203';
 
 let S = null;
 

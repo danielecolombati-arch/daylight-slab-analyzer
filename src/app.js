@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Rhino3dmLoader } from 'three/addons/loaders/3DMLoader.js';
-import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js?v=202612141129';
-import { makeDemo } from './demo.js?v=202612141129';
-import { EN17037_CAPITALS, parseEPW } from './climate.js?v=202612141129';
-import { contourSegments } from './contour.js?v=202612141129';
-import { renderExploded } from './exploded.js?v=202612141129';
-import { buildSunSamples } from './sun.js?v=202612141129';
+import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js?v=202612141203';
+import { makeDemo } from './demo.js?v=202612141203';
+import { EN17037_CAPITALS, parseEPW } from './climate.js?v=202612141203';
+import { contourSegments } from './contour.js?v=202612141203';
+import { renderExploded } from './exploded.js?v=202612141203';
+import { buildSunSamples } from './sun.js?v=202612141203';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { zipSync, strToU8 } from 'three/addons/libs/fflate.module.js';
-import { makeXlsx } from './xlsx.js?v=202612141129';
+import { makeXlsx } from './xlsx.js?v=202612141203';
 
 const $ = (id) => document.getElementById(id);
 const MAX_POINTS = 400000;
@@ -529,7 +529,7 @@ async function run(kind) {
   const sc = buildTraceScene();
   const nW = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4)));
   setStatus(`preparing scene (${fmtInt(sc.triMat.length)} triangles, ${nW} threads)…`);
-  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js?v=202612141129', import.meta.url), { type: 'module' }));
+  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js?v=202612141203', import.meta.url), { type: 'module' }));
   try {
     await Promise.all(workers.map((w) => call(w, { type: 'init', ...sc }, 'ready')));
     let base = result;
@@ -1505,8 +1505,28 @@ function rankRows(rows) {
     r.sA = 100 * Math.max(0, r.A) / mA; r.sB = 100 * Math.max(0, r.B) / mB; r.sC = mC > 0 ? 100 * Math.max(0, r.C) / mC : 0;
     r.score = (r.sA + r.sB + r.sC) / 3;
   }
-  return ok.sort((a, b) => b.score - a.score || b.A - a.A);
+  return rankByMean() ? ok.sort((a, b) => b.B - a.B || b.med - a.med) : ok.sort((a, b) => b.score - a.score || b.A - a.A);
 }
+const rankByMean = () => ($('cmpRank') ? $('cmpRank').value === 'mean' : false);
+const MEAN_HELP = [
+  ['Mean Daylight Factor', 'the average Daylight Factor over all the floor area of the option (CIE overcast sky, EN 17037). Higher = more daylight inside, whatever the size of the building.'],
+  ['How to read it', 'DF 2% is the level recommended for living spaces and DF 3% is good daylight; values above 5% are very bright, usually close to large windows.'],
+];
+function cmpButtons() {
+  return (cmpLast && cmpLast.chartUrl ? `<img src="${cmpLast.chartUrl}" alt="Comparison chart" style="width:100%;margin-top:8px;border:1px solid #e6e2da;border-radius:8px;cursor:zoom-in" id="cmpChart">` : '') +
+    (cmpLast ? '<div class="runs" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><button id="cmpCsv">Excel</button><button id="cmpPng">Chart (PNG)</button><button id="cmpZip">All (.zip)</button></div>' : '');
+}
+function renderCmpTableMean(rows, ranked, cur) {
+  const best = ranked[0], T = best ? best.target : 'DF 2%';
+  $('cmpOut').innerHTML = `<table class="cmp"><tr><th>#</th><th></th><th>Option</th><th title="${escapeHtml(MEAN_HELP[0][1])}">mean DF</th><th>median</th><th>m²</th></tr>` +
+    ranked.map((r, k) => `<tr class="${r === best ? 'best' : ''}${r.name === cur ? ' cur' : ''}"><td>${k + 1}</td><td>${r.thumbUrl ? `<img src="${r.thumbUrl}" alt="" style="width:46px;height:31px;object-fit:contain;display:block">` : ''}</td><td title="${escapeHtml(r.full)}">${escapeHtml(r.name)}</td><td><b>${fmtNum(r.B, 1)}%</b></td><td>${fmtNum(r.med, 1)}%</td><td>${fmtInt(r.area)}</td></tr>`).join('') +
+    rows.filter((r) => r.error).map((r) => `<tr><td></td><td></td><td>${escapeHtml(r.name)}</td><td colspan="3" style="text-align:left;color:#b0412e">${escapeHtml(r.error)}</td></tr>`).join('') +
+    '</table>' +
+    (best ? `<p class="hint" style="margin-top:6px"><b>Most daylight: ${escapeHtml(best.name)}</b> (mean DF ${fmtNum(best.B, 1)}%).</p><ul class="hint" style="margin:4px 0 0;padding-left:16px">${MEAN_HELP.map(([h, t]) => `<li><b>${escapeHtml(h)}</b>: ${escapeHtml(t)}</li>`).join('')}</ul>` : '') +
+    cmpButtons();
+  bindCmpButtons();
+}
+
 /** Plain explanation of the scores (panel, chart, Excel). */
 function scoreHelp(r) {
   const T = r ? r.target : 'DF 2%', D = r ? r.darkTxt : 'DF 1%';
@@ -1520,14 +1540,17 @@ function scoreHelp(r) {
 
 function renderCmpTable(rows, cur) {
   const ranked = rankRows(rows), best = ranked[0];
+  if (rankByMean()) return renderCmpTableMean(rows, ranked, cur);
   const help = scoreHelp(best);
   $('cmpOut').innerHTML = `<table class="cmp"><tr><th>#</th><th></th><th>Option</th><th title="${escapeHtml(help[0][1])}">A m²</th><th title="${escapeHtml(help[1][1])}">B DF</th><th title="${escapeHtml(help[2][1])}">C m²</th><th title="${escapeHtml(help[3][1])}">score</th></tr>` +
     ranked.map((r, k) => `<tr class="${r === best ? 'best' : ''}${r.name === cur ? ' cur' : ''}"><td>${k + 1}</td><td>${r.thumbUrl ? `<img src="${r.thumbUrl}" alt="" style="width:46px;height:31px;object-fit:contain;display:block">` : ''}</td><td title="${escapeHtml(r.full)}">${escapeHtml(r.name)}</td><td>${fmtInt(r.A)}</td><td>${fmtNum(r.B, 1)}%</td><td>${fmtInt(r.C)}</td><td><b>${Math.round(r.score)}</b></td></tr>`).join('') +
     rows.filter((r) => r.error).map((r) => `<tr><td></td><td></td><td>${escapeHtml(r.name)}</td><td colspan="4" style="text-align:left;color:#b0412e">${escapeHtml(r.error)}</td></tr>`).join('') +
     '</table>' +
     (best ? `<p class="hint" style="margin-top:6px"><b>Best overall: ${escapeHtml(best.name)}</b> (score ${Math.round(best.score)}/100).</p><ul class="hint" style="margin:4px 0 0;padding-left:16px">${help.map(([h, t]) => `<li><b>${escapeHtml(h)}</b>: ${escapeHtml(t)}</li>`).join('')}</ul>` : '') +
-    (cmpLast && cmpLast.chartUrl ? `<img src="${cmpLast.chartUrl}" alt="Comparison chart" style="width:100%;margin-top:8px;border:1px solid #e6e2da;border-radius:8px;cursor:zoom-in" id="cmpChart">` : '') +
-    (cmpLast ? '<div class="runs" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><button id="cmpCsv">Excel</button><button id="cmpPng">Chart (PNG)</button><button id="cmpZip">All (.zip)</button></div>' : '');
+    cmpButtons();
+  bindCmpButtons();
+}
+function bindCmpButtons() {
   if (cmpLast) {
     $('cmpCsv').onclick = () => download(baseName() + '_options_daylight.xlsx', new Blob([cmpLast.xl], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     $('cmpZip').onclick = () => download(baseName() + '_options_daylight.zip', new Blob([cmpLast.zip], { type: 'application/zip' }));
@@ -1539,6 +1562,22 @@ function renderCmpTable(rows, cur) {
     };
   }
 }
+
+/** Excel, chart, zip and table for a finished comparison (also re-run when "Rank by" changes). */
+async function finishComparison(rows, images) {
+  const files = { ...images };
+  const xl = excelForComparison(rows);
+  files[baseName() + '_options_daylight.xlsx'] = xl;
+  let chart = null, chartUrl = null;
+  try {
+    const cv = drawComparisonChart(rows);
+    if (cv) { chart = await new Promise((res) => cv.toBlob(res, 'image/png')); chartUrl = URL.createObjectURL(chart); files[baseName() + '_options_chart.png'] = new Uint8Array(await chart.arrayBuffer()); }
+  } catch (err) { console.error(err); }
+  if (cmpLast && cmpLast.chartUrl) URL.revokeObjectURL(cmpLast.chartUrl);
+  cmpLast = { rows, images, xl, chart, chartUrl, zip: zipSync(files, { level: 0 }) };
+  renderCmpTable(rows);
+}
+$('cmpRank').onchange = () => { if (cmpLast && !cmpRunning) finishComparison(cmpLast.rows, cmpLast.images); };
 
 $('cmpRun').onclick = async () => {
   if (cmpRunning) { cmpStop = true; if (running) cancel(); return; }
@@ -1582,18 +1621,9 @@ $('cmpRun').onclick = async () => {
       }
       renderCmpTable(rows, shortName(L.name));
     }
-    const xl = excelForComparison(rows);
-    files[baseName() + '_options_daylight.xlsx'] = xl;
-    let chart = null, chartUrl = null;
-    try {
-      const cv = drawComparisonChart(rows);
-      if (cv) { chart = await new Promise((res) => cv.toBlob(res, 'image/png')); chartUrl = URL.createObjectURL(chart); files[baseName() + '_options_chart.png'] = new Uint8Array(await chart.arrayBuffer()); }
-    } catch (err) { console.error(err); }
-    if (cmpLast && cmpLast.chartUrl) URL.revokeObjectURL(cmpLast.chartUrl);
-    cmpLast = { xl, chart, chartUrl, zip: zipSync(files, { level: 0 }) };
-    renderCmpTable(rows);
+    await finishComparison(rows, files);
     const n = rows.filter((r) => !r.error).length;
-    $('cmpEta').textContent = `${cmpStop ? 'Stopped' : 'Done'}: ${n} option${n === 1 ? '' : 's'} in ${fmtDur((performance.now() - t0) / 1000)}${images ? `, ${Object.keys(files).length - 1} images` : ''}. The last option stays switched on in the Layers table.`;
+    $('cmpEta').textContent = `${cmpStop ? 'Stopped' : 'Done'}: ${n} option${n === 1 ? '' : 's'} in ${fmtDur((performance.now() - t0) / 1000)}${images ? `, ${Object.keys(files).length} images` : ''}. The last option stays switched on in the Layers table.`;
   } finally {
     cmpRunning = false; btn.textContent = 'Run comparison'; btn.classList.remove('busy');
   }
@@ -1685,10 +1715,30 @@ $('xlsx').onclick = () => {
   catch (err) { console.error(err); setStatus('Excel export error: ' + (err.message || err)); }
 };
 
+function excelMean(rows, ranked, lines, T) {
+  const rk = [['Rank', 'Option', 'Mean DF (%)', 'Median DF (%)', 'Total floor area (m²)', `Share of area ≥ ${T} (%)`, 'Weakest floor', 'Mean DF weakest floor (%)']];
+  ranked.forEach((r, k) => { const d = diagnose(r); rk.push([k + 1, r.name, +r.B.toFixed(2), +r.med.toFixed(2), Math.round(r.area), +(r.ok * 100).toFixed(1), d.worst.level, +d.worst.mean.toFixed(1)]); });
+  rows.filter((x) => x.error).forEach((r) => rk.push(['–', r.name, 'not calculated: ' + r.error]));
+  rk.push([]);
+  if (ranked[0]) rk.push({ bold: true, cells: [`Most daylight: ${ranked[0].name}`, '', +ranked[0].B.toFixed(2)] });
+  rk.push([]);
+  rk.push({ bold: true, cells: ['How to read it'] });
+  for (const [h, t] of MEAN_HELP) rk.push([h, t]);
+  rk.push([`${site.label} · ${USES[useKey].name} · CIE overcast sky (EN 17037) · ranked by mean Daylight Factor`]);
+  return makeXlsx([
+    { name: 'Ranking', widths: [26, 24, 12, 13, 18, 18, 15, 20], rows: rk },
+    { name: 'Diagnosis', widths: [24, 80, 80], rows: [['Option', 'Main problem', 'How to improve'], ...ranked.map((r) => { const d = diagnose(r); return [r.name, d.issue, d.advice]; })] },
+    { name: 'Per floor', widths: [24, 16, 14, 11, 12, 22, ...lines.map(() => 16), 16], rows: [['Option', 'Level', 'Floor area (m²)', 'Mean DF (%)', 'Median DF (%)', 'Rating', ...lines.map((l) => `Area ≥ ${thrText(l)} (%)`), `Area below ${T} (m²)`],
+      ...ranked.flatMap((r) => [...r.floors.map((f) => [r.name, f.level, Math.round(f.area), +f.mean.toFixed(2), +f.med.toFixed(2), f.rating, ...f.fr.map((x) => +(x * 100).toFixed(1)), Math.round(f.below)]),
+        { bold: true, cells: [r.name, 'Whole building', Math.round(r.area), +r.mean.toFixed(2), +r.med.toFixed(2), `${r.good} of ${r.nFloors} floors good`, ...r.fr.map((x) => +(x * 100).toFixed(1)), Math.round(r.below)] }])] },
+  ]);
+}
+
 /** Comparison workbook: ranking, diagnosis, per floor. */
 function excelForComparison(rows) {
   const lines = activeLines(), ranked = rankRows(rows), T = ranked[0] ? ranked[0].target : 'DF 2%', D = ranked[0] ? ranked[0].darkTxt : 'DF 1%';
   const best = ranked[0];
+  if (rankByMean()) return excelMean(rows, ranked, lines, T);
   const rk = [['Rank', 'Option', 'Overall score (/100)', `A · Daylit area ≥ ${T} (m²)`, 'A score', 'B · Mean DF (%)', 'B score', `C · Daylit minus dark < ${D} (m²)`, 'C score', 'Total floor area (m²)', `Share of area ≥ ${T} (%)`, 'Weakest floor']];
   ranked.forEach((r, k) => { const d = diagnose(r); rk.push([k + 1, r.name, Math.round(r.score), Math.round(r.A), Math.round(r.sA), +r.B.toFixed(2), Math.round(r.sB), Math.round(r.C), Math.round(r.sC), Math.round(r.area), +(r.ok * 100).toFixed(1), d.worst.level]); });
   rows.filter((x) => x.error).forEach((r) => rk.push(['–', r.name, 'not calculated: ' + r.error]));
@@ -1778,12 +1828,13 @@ function drawComparisonChart(rows) {
   const trunc = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
   c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
   c.fillStyle = '#1d1f22'; c.font = font(32, 600); c.fillText(`Daylight comparison · ${baseName()}`, padL, 56);
-  c.fillStyle = '#6b6e73'; c.font = font(17); c.fillText(`${site.label} · ${USES[useKey].name} · CIE overcast sky · ${ranked.length} options, best first by overall score (A, B and C, equal weights)`, padL, 88);
+  c.fillStyle = '#6b6e73'; c.font = font(17); const byMean = rankByMean();
+  c.fillText(`${site.label} · ${USES[useKey].name} · CIE overcast sky · ${ranked.length} options, best first by ${byMean ? 'mean Daylight Factor' : 'overall score (A, B and C, equal weights)'}`, padL, 88);
   // column headers
   const xT = padL, tW = 165, xN = xT + tW + 20, xS = xN + 250, xBars = xS + 120, barW = 430, xBand = xBars + barW + 150, bandW = W - xBand - 40;
   c.fillStyle = '#8a8d92'; c.font = font(13, 600);
-  c.fillText('MASSING', xT, h1 - 16); c.fillText('OPTION', xN, h1 - 16); c.fillText('OVERALL', xS, h1 - 16);
-  c.fillText('SCORES (100 = best option)', xBars, h1 - 16); c.fillText('FLOOR AREA BY DAYLIGHT LEVEL', xBand, h1 - 16);
+  c.fillText('MASSING', xT, h1 - 16); c.fillText('OPTION', xN, h1 - 16); c.fillText(byMean ? 'MEAN DF' : 'OVERALL', xS, h1 - 16);
+  c.fillText(byMean ? 'MEAN DAYLIGHT FACTOR (bar: 100% = best option)' : 'SCORES (100 = best option)', xBars, h1 - 16); c.fillText('FLOOR AREA BY DAYLIGHT LEVEL', xBand, h1 - 16);
   const order = Bd.map((b, i) => i).reverse();
   const scoreCol = ['#e0892b', '#4f7fb5', '#2e9b72'];
   ranked.forEach((r, ri) => {
@@ -1798,10 +1849,17 @@ function drawComparisonChart(rows) {
     c.fillStyle = '#6b6e73'; c.font = font(14);
     c.fillText(`${fmtInt(r.area)} m² total`, xN + 38, y + 54);
     c.fillText(`${Math.round(r.ok * 100)}% of it ≥ ${T}`, xN + 38, y + 74);
-    if (best) { c.fillStyle = '#2e9b72'; c.font = font(13, 700); c.fillText('BEST OVERALL', xN + 38, y + 96); }
-    c.fillStyle = best ? '#1f7a56' : '#1d1f22'; c.font = font(40, 700); c.fillText(String(Math.round(r.score)), xS, y + 56);
-    c.fillStyle = '#8a8d92'; c.font = font(13); c.fillText('/ 100', xS + 4, y + 78);
-    [['A', r.sA, `${fmtInt(r.A)} m² daylit`], ['B', r.sB, `mean DF ${fmtNum(r.B, 1)}%`], ['C', r.sC, `${fmtInt(r.C)} m² net`]].forEach(([lab, sc, txt], j) => {
+    if (best) { c.fillStyle = '#2e9b72'; c.font = font(13, 700); c.fillText(byMean ? 'MOST DAYLIGHT' : 'BEST OVERALL', xN + 38, y + 96); }
+    c.fillStyle = best ? '#1f7a56' : '#1d1f22'; c.font = font(byMean ? 34 : 40, 700); c.fillText(byMean ? `${fmtNum(r.B, 1)}%` : String(Math.round(r.score)), xS, y + 56);
+    c.fillStyle = '#8a8d92'; c.font = font(13); c.fillText(byMean ? 'mean DF' : '/ 100', xS + 4, y + 78);
+    if (byMean) {
+      const mB = ranked.reduce((m, x) => Math.max(m, x.B), 1e-9), wv = (barW + 120) * r.B / mB;
+      c.fillStyle = '#f0ede6'; c.fillRect(xBars, y + 18, barW + 120, 30);
+      c.fillStyle = '#4f7fb5'; c.fillRect(xBars, y + 18, wv, 30);
+      c.fillStyle = '#fff'; c.font = font(14, 700); if (wv > 70) c.fillText(`${fmtNum(r.B, 1)}%`, xBars + 8, y + 38);
+      c.fillStyle = '#55585d'; c.font = font(13);
+      c.fillText(`median DF ${fmtNum(r.med, 1)}% · weakest floor ${diagnose(r).worst.level} (mean ${fmtNum(diagnose(r).worst.mean, 1)}%)`, xBars, y + 72);
+    } else [['A', r.sA, `${fmtInt(r.A)} m² daylit`], ['B', r.sB, `mean DF ${fmtNum(r.B, 1)}%`], ['C', r.sC, `${fmtInt(r.C)} m² net`]].forEach(([lab, sc, txt], j) => {
       const yy = y + 12 + j * 30;
       c.fillStyle = '#3a3c40'; c.font = font(14, 700); c.fillText(lab, xBars, yy + 14);
       c.fillStyle = '#f0ede6'; c.fillRect(xBars + 22, yy, barW - 22, 18);
@@ -1853,8 +1911,8 @@ function drawComparisonChart(rows) {
   // explanation box
   const yh = yf + 36;
   c.fillStyle = '#f7f5f0'; c.fillRect(padL - 10, yh, W - 2 * padL + 20, helpH - 40);
-  c.fillStyle = '#1d1f22'; c.font = font(16, 700); c.fillText('How to read the scores', padL + 6, yh + 30);
-  scoreHelp(ranked[0]).forEach(([h, t], i) => {
+  c.fillStyle = '#1d1f22'; c.font = font(16, 700); c.fillText(byMean ? 'How to read it' : 'How to read the scores', padL + 6, yh + 30);
+  (byMean ? MEAN_HELP : scoreHelp(ranked[0])).forEach(([h, t], i) => {
     const yy = yh + 58 + i * 26;
     c.fillStyle = '#1d1f22'; c.font = font(14, 700); c.fillText(h, padL + 6, yy);
     c.fillStyle = '#3a3c40'; c.font = font(14); c.fillText(t, padL + 230, yy);

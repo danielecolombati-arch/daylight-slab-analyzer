@@ -127,7 +127,7 @@ MIT
 
 ## Comparing massing options
 
-Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. The options are ranked by an **overall score** that does not penalise larger buildings, built from three measures (DF 2% = well lit, the EN 17037 level for living spaces):
+Put each option on its own layer (one closed solid per storey) with the **Massing** role; they can sit in the same place in the model. In **7 · Compare massing options**, tick the options and press **Run comparison**: the Daylight Factor runs for each option in turn, with the other options switched off and everything else (site, context, cores, settings) unchanged. **Rank by** chooses the ranking: **Mean Daylight Factor** (default: the average DF over all the floor area of each option, light quality only, whatever the building size) or an **overall score** that does not penalise larger buildings, built from three measures (DF 2% = well lit, the EN 17037 level for living spaces):
 
 - **A · Daylit area**: m² of floor with at least DF 2%. More lit, sellable area scores higher.
 - **B · Average daylight**: mean Daylight Factor of all floors, the light quality whatever the size.
