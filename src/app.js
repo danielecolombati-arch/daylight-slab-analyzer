@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Rhino3dmLoader } from 'three/addons/loaders/3DMLoader.js';
-import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js?v=202612101100';
-import { makeDemo } from './demo.js?v=202612101100';
-import { EN17037_CAPITALS, parseEPW } from './climate.js?v=202612101100';
-import { contourSegments } from './contour.js?v=202612101100';
-import { renderExploded } from './exploded.js?v=202612101100';
-import { buildSunSamples } from './sun.js?v=202612101100';
+import { makeSensorGrid, MAT_OPAQUE, MAT_GLASS } from './engine.js?v=202612141129';
+import { makeDemo } from './demo.js?v=202612141129';
+import { EN17037_CAPITALS, parseEPW } from './climate.js?v=202612141129';
+import { contourSegments } from './contour.js?v=202612141129';
+import { renderExploded } from './exploded.js?v=202612141129';
+import { buildSunSamples } from './sun.js?v=202612141129';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { zipSync, strToU8 } from 'three/addons/libs/fflate.module.js';
-import { makeXlsx } from './xlsx.js?v=202612101100';
+import { makeXlsx } from './xlsx.js?v=202612141129';
 
 const $ = (id) => document.getElementById(id);
 const MAX_POINTS = 400000;
@@ -529,7 +529,7 @@ async function run(kind) {
   const sc = buildTraceScene();
   const nW = Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 4)));
   setStatus(`preparing scene (${fmtInt(sc.triMat.length)} triangles, ${nW} threads)…`);
-  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js?v=202612101100', import.meta.url), { type: 'module' }));
+  workers = Array.from({ length: nW }, () => new Worker(new URL('./worker.js?v=202612141129', import.meta.url), { type: 'module' }));
   try {
     await Promise.all(workers.map((w) => call(w, { type: 'init', ...sc }, 'ready')));
     let base = result;
@@ -1727,7 +1727,7 @@ function renderThumb(L, w = 420, h = 280) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0xcfcac1, 2.2));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(-0.6, -1, 1.4); scene.add(sun);
   const mat = new THREE.MeshLambertMaterial({ color: 0xe4e1da, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-  const lineMat = new THREE.LineBasicMaterial({ color: 0x3a3c40 });
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x5a5d62 });
   const bb = new THREE.Box3();
   const disposables = [];
   for (const o of objs) {
@@ -1737,7 +1737,11 @@ function renderThumb(L, w = 420, h = 280) {
     g.computeBoundingBox(); bb.union(g.boundingBox); disposables.push(g, e.geometry);
   }
   let d = savedView ? new THREE.Vector3().fromArray(savedView.pos).sub(new THREE.Vector3().fromArray(savedView.target)) : camera.position.clone().sub(controls.target);
-  d.normalize(); if (d.z < 0.2) d = new THREE.Vector3(0.75, -1, 0.9).normalize();
+  d.normalize();
+  // always an axonometric: keep the view's compass direction, tilt between 25° and 40° (a plan view gets a SE axo)
+  const hz = Math.hypot(d.x, d.y), az = hz > 0.1 ? Math.atan2(d.y, d.x) : Math.atan2(-1, 0.75);
+  const el = Math.min(40, Math.max(25, Math.asin(Math.max(-1, Math.min(1, d.z))) * 180 / Math.PI)) * Math.PI / 180;
+  d = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el));
   const c = bb.getCenter(new THREE.Vector3()), R = bb.getSize(new THREE.Vector3()).length() || 10;
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, R * 10);
   cam.up.set(0, 0, 1); cam.position.copy(c).addScaledVector(d, R * 2); cam.lookAt(c); cam.updateMatrixWorld();
